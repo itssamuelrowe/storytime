@@ -87,17 +87,35 @@ class SystemMonitor:
 class AudiobookConfig:
     """Configuration settings for the audiobook generation pipeline."""
     
-    def __init__(self, output_directory, voice_type='female'):
+    # Default voice blends: (voice name, weight). Chosen for quality using the Kokoro
+    # voice grades (af_heart A, af_bella A-, af_nicole B-, am_michael/fenrir/puck C+).
+    # The first voices dominate and are similar to each other (heart/bella and fenrir/puck
+    # have ~0.8 cosine similarity), which keeps the blend coherent. The third voice adds a
+    # little softness and variety. am_adam was dropped (graded F+).
+    DEFAULT_VOICES = {
+        'female': [('af_heart', 0.50), ('af_nicole', 0.50)],
+        'male': [('am_michael', 0.50), ('am_fenrir', 0.30), ('am_puck', 0.20)],
+    }
+    @staticmethod
+    def parse_voices(spec):
+        """Parses 'af_heart:0.6,af_bella:0.4' (weights optional, default equal) into a list."""
+        voices = []
+        for part in spec.split(','):
+            part = part.strip()
+            if not part:
+                continue
+            name, _, weight = part.partition(':')
+            voices.append((name.strip(), float(weight) if weight else 1.0))
+        if not voices:
+            raise ValueError(f"No voices found in '{spec}'")
+        return voices
+    def __init__(self, output_directory, voice_type='female', voices=None):
         self.voice_type = voice_type
-        # Select voice pairs based on gender.
-        if voice_type == 'male':
-            self.voice_1 = 'am_adam'
-            self.voice_2 = 'am_michael'
-        else:
-            self.voice_1 = 'af_bella'
-            self.voice_2 = 'af_sarah'
-        # Asymmetric 70/30 blend, varied slightly per sentence for organic variation.
-        self.blend_ratio = 0.7
+        self.voices = self.parse_voices(voices) if voices else list(self.DEFAULT_VOICES[voice_type])
+        total = sum(weight for _, weight in self.voices)
+        self.voices = [(name, weight / total) for name, weight in self.voices]
+        # The first voice is the fallback if blending fails.
+        self.voice_1 = self.voices[0][0]
         self.output_dir = Path(output_directory)
         self.temp_dir = self.output_dir / 'temp'
         self.sample_rate = 24000
@@ -180,33 +198,43 @@ class VoiceBlender:
         if name not in self._voice_cache:
             self._voice_cache[name] = self._raw_load_voice(name)
         return self._voice_cache[name]
-    def blend(self, voice_1_name, voice_2_name, ratio):
-        """Weighted average of two voice tensors. Raises on failure."""
-        voice_1 = self._load_voice(voice_1_name)
-        voice_2 = self._load_voice(voice_2_name)
-        if isinstance(voice_1, torch.Tensor):
-            voice_1 = voice_1.to(self.device)
-            voice_2 = voice_2.to(self.device)
-        return (voice_1 * ratio) + (voice_2 * (1 - ratio))
-    def blend_voices(self, voice_1_name, voice_2_name, ratio=0.6):
+    def blend(self, weighted_voices):
+        """Weighted average of voice tensors, given [(name, weight), ...]. Raises on failure."""
+        total = sum(weight for _, weight in weighted_voices)
+        blended = None
+        for name, weight in weighted_voices:
+            voice = self._load_voice(name)
+            if isinstance(voice, torch.Tensor):
+                voice = voice.to(self.device)
+            part = voice * (weight / total)
+            blended = part if blended is None else blended + part
+        return blended
+    def blend_voices(self, weighted_voices):
         """
-        Loads two voice tensors and blends them mathematically to create a hybrid voice.
-        An asymmetric blend (instead of 50/50) gives the voice a distinct character
-        rather than the averaged, neutral timbre of an even mix.
+        Blends several voices into one hybrid voice profile. Blending the best-rated
+        voices gives a distinct character instead of any single voice's quirks.
         """
-        log.info(f"Blending voices: {voice_1_name} ({ratio*100:.0f}%) + {voice_2_name} ({(1-ratio)*100:.0f}%)")
+        description = ' + '.join(f"{name} ({weight*100:.0f}%)" for name, weight in weighted_voices)
+        log.info(f"Blending voices: {description}")
         try:
-            return self.blend(voice_1_name, voice_2_name, ratio)
+            return self.blend(weighted_voices)
         except Exception as e:
-            log.warning(f"Could not blend voices ({e}). Using {voice_1_name} only.")
-            return voice_1_name
-    def get_dynamic_blend_ratio(self, base_ratio=0.7, spread=0.06):
+            log.warning(f"Could not blend voices ({e}). Using {weighted_voices[0][0]} only.")
+            return weighted_voices[0][0]
+    def get_dynamic_voices(self, weighted_voices, spread=0.15, primary_scale=1.0):
         """
-        Returns a blend ratio close to the base ratio with small random variation.
-        Human voices shift timbre slightly with fatigue, emotion and posture, so a
-        per-sentence variation avoids the unnaturally static sound of one fixed voice.
+        Returns the weights with small random variation (+-15% relative). Human voices
+        shift timbre slightly with fatigue, emotion and posture, so a per-sentence
+        variation avoids the static sound of one fixed voice. primary_scale < 1 moves
+        the blend toward the secondary voices (used for quoted speech).
         """
-        return max(0.5, min(0.9, base_ratio + random.uniform(-spread, spread)))
+        varied = []
+        for index, (name, weight) in enumerate(weighted_voices):
+            weight *= 1.0 + random.uniform(-spread, spread)
+            if index == 0:
+                weight *= primary_scale
+            varied.append((name, weight))
+        return varied
 class TextProcessor:
     """Handles text extraction, normalization, and cleaning operations."""
     
@@ -691,12 +719,12 @@ class AudioGenerator:
             base, jitter = 170, 40
         return max(60, self._get_jittered_pause(base, jitter))
     def _blend_voice(self, is_dialogue):
-        """Per-sentence voice blend. Quoted speech leans toward the second voice."""
+        """Per-sentence voice blend. Quoted speech leans toward the secondary voices."""
         try:
-            ratio = self.voice_blender.get_dynamic_blend_ratio(self.config.blend_ratio)
-            if is_dialogue:
-                ratio = max(0.4, ratio - 0.15)
-            return self.voice_blender.blend(self.config.voice_1, self.config.voice_2, ratio)
+            voices = self.voice_blender.get_dynamic_voices(
+                self.config.voices, primary_scale=0.7 if is_dialogue else 1.0
+            )
+            return self.voice_blender.blend(voices)
         except Exception:
             return self.hybrid_voice
     # ------------------------------------------------------------------
@@ -956,7 +984,7 @@ class AudiobookPipeline:
     
     def __init__(self, args, output_directory, voice_type):
         self.args = args
-        self.config = AudiobookConfig(output_directory, voice_type)
+        self.config = AudiobookConfig(output_directory, voice_type, getattr(args, 'voices', None))
         self.config.disfluency = getattr(args, 'disfluency', 'medium')
         self._initialize_models()
     
@@ -978,11 +1006,7 @@ class AudiobookPipeline:
         voice_blender = VoiceBlender(self.tts_pipeline, self.device)
         
         # Create hybrid voice by blending two voice profiles with 60/40 ratio.
-        self.hybrid_voice = voice_blender.blend_voices(
-            self.config.voice_1,
-            self.config.voice_2,
-            self.config.blend_ratio
-        )
+        self.hybrid_voice = voice_blender.blend_voices(self.config.voices)
         
         # Store voice blender for use in audio generation.
         self.voice_blender = voice_blender
@@ -1210,6 +1234,7 @@ def parse_arguments():
     parser.add_argument('--voice-type', choices=['male', 'female'], default='female', help='Voice gender for narration')
     parser.add_argument('--start-chapter', type=str, help='Starting chapter index')
     parser.add_argument('--end-chapter', type=str, help='Ending chapter index')
+    parser.add_argument('--voices', help="Custom voice blend, e.g. 'af_heart:0.6,af_bella:0.4' (weights optional). Overrides the default blend for --voice-type")
     parser.add_argument('--disfluency', choices=['off', 'light', 'medium', 'heavy'], default='medium', help="Amount of spoken fillers (um, uh, hmm) added to narration; 'off' reads the text as written")
     parser.add_argument('--keep-artifacts', action='store_true', help='Retain intermediate files (raw markdown, processed text, raw audio)')
     parser.add_argument('--extract-only', action='store_true', help='Extract text artifacts only, no audio generation')
