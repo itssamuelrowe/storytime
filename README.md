@@ -7,7 +7,8 @@ A text-to-speech audiobook generator that converts EPUB and Markdown files into 
 - Converts EPUB and Markdown files to MP3 audiobooks
 - Generates separate MP3 files for each chapter/section
 - Hybrid voice blending for natural-sounding narration
-- Professional audio post-processing
+- Professional audio post-processing (EQ, compression, -19 LUFS loudness normalization, 192 kbps MP3)
+- Human-like delivery: sentence-level pacing, varied breaths, optional fillers, per-sentence voice variation
 - Interactive chapter selection (EPUB)
 - Index-based chapter range selection (EPUB)
 - Extract-only mode for text extraction without audio generation
@@ -37,6 +38,7 @@ Supported formats: `.epub`, `.md`
 | `--voice-type` | Optional | Voice gender: `male` or `female` (default: `female`) |
 | `--start-chapter` | Optional | Starting chapter index, 0-based (EPUB only) |
 | `--end-chapter` | Optional | Ending chapter index, 0-based, inclusive (EPUB only) |
+| `--disfluency` | Optional | Spoken fillers (um, uh, hmm): `off`, `light`, `medium`, `heavy` (default: `medium`). `off` reads the text as written |
 | `--keep-artifacts` | Flag | Retain intermediate files (raw markdown, processed text, raw audio) |
 | `--extract-only` | Flag | Extract text artifacts only, no audio generation |
 | `--print-toc` | Flag | Print table of contents with indexes and exit (EPUB only) |

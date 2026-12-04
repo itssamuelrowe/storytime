@@ -19,7 +19,6 @@ from markdown import markdown
 from pathlib import Path
 from tqdm import tqdm
 from kokoro import KPipeline
-from pydub import AudioSegment
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from pedalboard import (
     Pedalboard, 
@@ -29,9 +28,15 @@ from pedalboard import (
     Distortion, 
     HighShelfFilter, 
     LowShelfFilter,
-    PeakFilter
+    PeakFilter,
+    HighpassFilter,
+    LowpassFilter
 )
 from pedalboard.io import AudioFile
+try:
+    import pyloudnorm as pyln
+except ImportError:
+    pyln = None
 
 # Configure logging
 logging.basicConfig(
@@ -84,7 +89,6 @@ class AudiobookConfig:
     
     def __init__(self, output_directory, voice_type='female'):
         self.voice_type = voice_type
-        
         # Select voice pairs based on gender.
         if voice_type == 'male':
             self.voice_1 = 'am_adam'
@@ -92,10 +96,7 @@ class AudiobookConfig:
         else:
             self.voice_1 = 'af_bella'
             self.voice_2 = 'af_sarah'
-        
-        # Voice blending uses 60/40 ratio as baseline for human realism.
-        # This asymmetric blend prevents tonal sameness across long narration.
-        # The ratio will be varied slightly per chunk to add organic variation.
+        # Asymmetric 70/30 blend, varied slightly per sentence for organic variation.
         self.blend_ratio = 0.7
         self.output_dir = Path(output_directory)
         self.temp_dir = self.output_dir / 'temp'
@@ -106,60 +107,106 @@ class AudiobookConfig:
         self.temp_dir.mkdir(exist_ok=True)
 
 
+# Sentence-final punctuation and characters that may close a quotation or bracket.
+TERMINAL_CHARS = '.!?…'
+CLOSING_CHARS = '"”’\')]'
+# Reference RMS level (dBFS) that every synthesized utterance is normalized to.
+# Breaths and fillers are placed relative to this level.
+SPEECH_RMS_DB = -23.0
+def _rms_db(samples):
+    """Returns the RMS level of a mono float array in dBFS."""
+    if samples.size == 0:
+        return -120.0
+    return 20.0 * np.log10(np.sqrt(np.mean(np.square(samples, dtype=np.float64))) + 1e-9)
+def _db_to_gain(db):
+    """Converts decibels to a linear gain factor."""
+    return 10.0 ** (db / 20.0)
+def _normalize_rms(samples, target_db, max_gain_db=24.0):
+    """Scales samples to a target RMS level without letting peaks exceed 0.95."""
+    if samples.size == 0:
+        return samples
+    gain_db = min(target_db - _rms_db(samples), max_gain_db)
+    gain = _db_to_gain(gain_db)
+    peak = float(np.max(np.abs(samples)))
+    if peak * gain > 0.95:
+        gain = 0.95 / peak
+    return (samples * gain).astype(np.float32)
+def _trim_silence(samples, sample_rate, threshold_db=-50.0, keep_ms=12):
+    """Removes leading and trailing silence, keeping a few milliseconds of margin."""
+    frame = max(1, int(sample_rate * 0.005))
+    frame_count = samples.size // frame
+    if frame_count == 0:
+        return samples
+    frames = samples[:frame_count * frame].reshape(frame_count, frame).astype(np.float64)
+    levels = 20.0 * np.log10(np.sqrt(np.mean(frames ** 2, axis=1)) + 1e-9)
+    active = np.where(levels > threshold_db)[0]
+    if active.size == 0:
+        return samples[:0]
+    keep = int(sample_rate * keep_ms / 1000)
+    start = max(0, active[0] * frame - keep)
+    end = min(samples.size, (active[-1] + 1) * frame + keep)
+    return samples[start:end]
+def _fade(samples, sample_rate, fade_in_ms, fade_out_ms):
+    """Applies raised-cosine fades to avoid clicks at segment edges."""
+    samples = samples.copy()
+    fade_in = min(int(sample_rate * fade_in_ms / 1000), samples.size // 2)
+    fade_out = min(int(sample_rate * fade_out_ms / 1000), samples.size // 2)
+    if fade_in > 1:
+        samples[:fade_in] *= (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, fade_in))).astype(np.float32)
+    if fade_out > 1:
+        samples[-fade_out:] *= (0.5 + 0.5 * np.cos(np.linspace(0, np.pi, fade_out))).astype(np.float32)
+    return samples
+def _resample_speed(samples, factor):
+    """Changes playback speed (and therefore pitch) by a factor using linear interpolation."""
+    if samples.size < 2 or abs(factor - 1.0) < 1e-3:
+        return samples
+    new_length = max(2, int(samples.size / factor))
+    positions = np.linspace(0, samples.size - 1, new_length)
+    return np.interp(positions, np.arange(samples.size), samples).astype(np.float32)
+def _silence(sample_rate, milliseconds):
+    """Returns digital silence of the requested length."""
+    return np.zeros(max(0, int(sample_rate * milliseconds / 1000)), dtype=np.float32)
 class VoiceBlender:
     """Handles voice blending operations for creating hybrid voice profiles."""
-    
     def __init__(self, pipeline, device):
         self.pipeline = pipeline
         self.device = device
-    
+        # Keep a handle on the original loader so later monkeypatching of the pipeline
+        # (done during generation) cannot affect blending.
+        self._raw_load_voice = pipeline.load_voice
+        self._voice_cache = {}
+    def _load_voice(self, name):
+        """Loads a voice tensor once and reuses it."""
+        if name not in self._voice_cache:
+            self._voice_cache[name] = self._raw_load_voice(name)
+        return self._voice_cache[name]
+    def blend(self, voice_1_name, voice_2_name, ratio):
+        """Weighted average of two voice tensors. Raises on failure."""
+        voice_1 = self._load_voice(voice_1_name)
+        voice_2 = self._load_voice(voice_2_name)
+        if isinstance(voice_1, torch.Tensor):
+            voice_1 = voice_1.to(self.device)
+            voice_2 = voice_2.to(self.device)
+        return (voice_1 * ratio) + (voice_2 * (1 - ratio))
     def blend_voices(self, voice_1_name, voice_2_name, ratio=0.6):
         """
         Loads two voice tensors and blends them mathematically to create a hybrid voice.
-        
-        Human realism strategy:
-        - Uses 60/40 blend as baseline instead of 50/50 to prevent tonal sameness.
-        - The asymmetric ratio creates subtle character variation that mimics natural
-          vocal inconsistencies in human narration.
-        - This prevents ghosting artifacts and crashes during audio generation.
+        An asymmetric blend (instead of 50/50) gives the voice a distinct character
+        rather than the averaged, neutral timbre of an even mix.
         """
         log.info(f"Blending voices: {voice_1_name} ({ratio*100:.0f}%) + {voice_2_name} ({(1-ratio)*100:.0f}%)")
-        
         try:
-            # Load voice tensors from the pipeline's internal cache.
-            voice_1 = self.pipeline.load_voice(voice_1_name)
-            voice_2 = self.pipeline.load_voice(voice_2_name)
-            
-            # Blend the tensors using weighted average.
-            if isinstance(voice_1, torch.Tensor):
-                voice_1 = voice_1.to(self.device)
-                voice_2 = voice_2.to(self.device)
-                blended_tensor = (voice_1 * ratio) + (voice_2 * (1 - ratio))
-                return blended_tensor
-            else:
-                # Fallback for numpy arrays.
-                return (voice_1 * ratio) + (voice_2 * (1 - ratio))
-                
+            return self.blend(voice_1_name, voice_2_name, ratio)
         except Exception as e:
             log.warning(f"Could not blend voices ({e}). Using {voice_1_name} only.")
             return voice_1_name
-    
-    def get_dynamic_blend_ratio(self, chunk_index):
+    def get_dynamic_blend_ratio(self, base_ratio=0.7, spread=0.06):
         """
-        Generates dynamic voice blend ratio with controlled variation.
-        
-        Ultra-human mimicry approach:
-        - Base ratio: 60/40
-        - Per-chunk variation: ±5% randomization
-        - This creates subtle tonal shifts across paragraphs that prevent the artificial
-          consistency of static blending. Human voices naturally vary in timbre due to
-          fatigue, emotion, and micro-adjustments in vocal tract configuration.
+        Returns a blend ratio close to the base ratio with small random variation.
+        Human voices shift timbre slightly with fatigue, emotion and posture, so a
+        per-sentence variation avoids the unnaturally static sound of one fixed voice.
         """
-        base_ratio = 0.6
-        variation = random.uniform(-0.05, 0.05)
-        return max(0.55, min(0.65, base_ratio + variation))
-
-
+        return max(0.5, min(0.9, base_ratio + random.uniform(-spread, spread)))
 class TextProcessor:
     """Handles text extraction, normalization, and cleaning operations."""
     
@@ -282,12 +329,21 @@ class TextProcessor:
         # Avoid splitting mid-sentence by using sentence-terminal patterns.
         tts_splitter = RecursiveCharacterTextSplitter(
             chunk_size=650, chunk_overlap=0, separators=["\n\n", ".\n", "!\n", "?\n", ". ", "! ", "? ", "; ", ", "],
-            keep_separator="end"
+            keep_separator="end", strip_whitespace=False
         )
         chunks = tts_splitter.split_text(normalized)
         # Re-attach trailing separators that belong to the previous chunk
-        chunks = [c.strip() for c in chunks if c.strip()]
-        
+        # A chunk that ends at a paragraph break keeps a trailing blank line so the audio
+        # generator can pause and breathe at paragraph boundaries.
+        cleaned_chunks = []
+        for chunk in chunks:
+            body = chunk.strip()
+            if not body:
+                continue
+            ends_paragraph = chunk.rstrip(' \t').endswith('\n\n')
+            cleaned_chunks.append(body + '\n\n' if ends_paragraph else body)
+        chunks = cleaned_chunks
+
         return normalized, chunks
     
     def extract_and_chunk_markdown(self, filename):
@@ -400,369 +456,467 @@ class TextProcessor:
 
 
 class AudioGenerator:
-    """Generates audio from text chunks using TTS pipeline with natural pauses and breaths."""
-    
+    """
+    Generates audio from text chunks with human-like delivery.
+    Works sentence by sentence on float32 audio and models:
+    - Slowly drifting speaking rate (random walk, not per-sentence jumps).
+    - Per-sentence voice blend variation, with a different timbre for quoted speech.
+    - Breaths driven by a lung-capacity model (time since last breath, sentence length,
+      paragraph starts, emotional sentences), using inhale/exhale templates that are
+      level-matched to the voice and varied in pitch and length.
+    - Optional non-lexical fillers ("um", "uh", "hmm") placed at natural hesitation points.
+    - Punctuation- and structure-aware pauses with jitter.
+    """
+    BASE_SPEED = 0.96
+    DISFLUENCY_RATES = {'off': 0.0, 'light': 0.05, 'medium': 0.12, 'heavy': 0.22}
+    # Explicit phonemes ("[word](/phonemes/)") make the TTS voice a hesitation sound
+    # instead of trying to read the letters.
+    FILLERS = [
+        '[um](/ˈʌm/)',
+        '[uh](/ˈʌ/)',
+        '[hmm](/hmˈm/)',
+    ]
+    ABBREVIATIONS = {
+        'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'vs', 'etc', 'fig', 'no',
+        'inc', 'ltd', 'co', 'e.g', 'i.e', 'approx', 'dept', 'est', 'vol', 'ch', 'sec',
+    }
     def __init__(self, pipeline, hybrid_voice, config, voice_blender):
         self.pipeline = pipeline
         self.hybrid_voice = hybrid_voice
         self.config = config
         self.voice_blender = voice_blender
-        self.breath_sample = self._load_breath_sample()
-        self.pitch_drift_accumulator = 0.0
-    
-    def _load_breath_sample(self):
+        self.sample_rate = config.sample_rate
+        self.disfluency_rate = self.DISFLUENCY_RATES.get(getattr(config, 'disfluency', 'medium'), 0.12)
+        self.inhales = self._load_template('inhale')
+        self.exhales = self._load_template('short-exhale')
+        self.speed_state = self.BASE_SPEED
+        self._active_voice = hybrid_voice
+        self._reset_state()
+    def _reset_state(self):
+        """Resets per-section delivery state."""
+        self._segments = []
+        self._since_breath = 0.0
+        self._sentences_since_filler = 99
+        self._pending_para_start = True
+    # ------------------------------------------------------------------
+    # Templates (breaths)
+    # ------------------------------------------------------------------
+    def _load_template(self, kind):
         """
-        Loads and processes the breath sample audio for natural pauses.
-        
-        Ultra-human mimicry breath modeling:
-        - Resampling to 24000 Hz ensures the breath matches the TTS output sample rate,
-          preventing pitch shifts or timing issues when concatenating audio segments.
-        - Variable gain between -30 dB to -36 dB (instead of fixed -32 dB) adds breath
-          intensity variation that mimics real human breathing patterns.
-        - Fade in/out (100ms each) smooths the breath edges to avoid clicks or pops that
-          occur when abruptly starting or stopping audio signals.
-        - Each breath instance will be slightly modified to avoid identical waveform reuse.
+        Loads a breath template as mono float32 at the TTS sample rate, trimmed and
+        level-matched to the speech reference so relative breath loudness is predictable.
+        Returns a list of templates (empty if the file is unavailable).
         """
+        gender = 'male' if self.config.voice_type == 'male' else 'female'
+        path = Path(__file__).resolve().parent / 'templates' / f'{gender}-{kind}.mp3'
         try:
-            if self.config.voice_type == 'male':
-                breath_file = 'templates/male-inhale.mp3'
-            else:
-                breath_file = 'templates/female-inhale.mp3'
-            breath = AudioSegment.from_mp3(breath_file)
-            breath = breath.set_frame_rate(self.config.sample_rate)
-            return breath
-        except:
-            log.warning("Breath sample not found. Skipping breaths.")
+            # pedalboard decodes MP3 natively, so ffmpeg is not required.
+            with AudioFile(str(path)).resampled_to(self.sample_rate) as f:
+                samples = f.read(f.frames).mean(axis=0).astype(np.float32)
+        except Exception as e:
+            log.warning(f"Could not load {path.name} ({e}). Skipping this sound.")
+            return []
+        samples = _trim_silence(samples, self.sample_rate, threshold_db=-45.0, keep_ms=20)
+        if samples.size < int(self.sample_rate * 0.08):
+            return []
+        return [_normalize_rms(samples, SPEECH_RMS_DB)]
+    def _make_breath(self, kind, level_range=(11.0, 17.0), shorten=1.0):
+        """
+        Creates a unique breath instance. Each use differs in pitch/length (+-8%),
+        loudness and fade shape so no two breaths are identical.
+        """
+        pool = self.inhales if kind == 'inhale' else self.exhales
+        if not pool:
             return None
-    
-    def _get_varied_breath(self):
-        """
-        Creates a unique breath instance with randomized characteristics.
-        
-        Breath variability for human realism:
-        - Gain: -30 dB to -36 dB (intensity variation)
-        - Pitch shift: ±2% (subtle frequency variation)
-        - Length: ±5% (duration variation)
-        - This prevents the artificial repetition of identical breath sounds and mimics
-          the natural variation in human respiratory patterns during speech.
-        """
-        if not self.breath_sample:
-            return None
-        
-        breath = self.breath_sample
-        
-        # Apply variable gain for intensity variation.
-        gain_db = random.uniform(-36, -30)
-        breath = breath.apply_gain(gain_db)
-        
-        # Apply subtle pitch shift (±2%).
-        pitch_shift = random.uniform(0.98, 1.02)
-        breath = breath._spawn(breath.raw_data, overrides={'frame_rate': int(breath.frame_rate * pitch_shift)})
-        breath = breath.set_frame_rate(self.config.sample_rate)
-        
-        # Apply length variation (±5%).
-        length_factor = random.uniform(0.95, 1.05)
-        if length_factor != 1.0:
-            breath = breath.speedup(playback_speed=1.0/length_factor)
-        
-        # Apply fades to prevent clicks.
-        breath = breath.fade_in(100).fade_out(100)
-        
-        return breath
-    
-    def _get_jittered_pause(self, base_milliseconds, jitter_range):
-        """
-        Adds random variation to pause duration for more natural speech rhythm.
-        
-        Prosodic timing variability:
-        - Variable jitter range allows different pause types to have appropriate randomness.
-        - This irregular rhythm creates human realism by avoiding robotic consistency.
-        - Natural speakers never pause for exactly the same duration twice.
-        """
-        return base_milliseconds + random.randint(-jitter_range, jitter_range)
-    
-    def _should_add_breath(self, chunk_text, has_emotional_punctuation, is_dialogue):
-        """
-        Context-aware breath insertion logic for human realism.
-        
-        Ultra-human mimicry breath modeling:
-        - Breaths are context-aware, not probability-based.
-        - Insert breath when sentence length exceeds 18 words (natural respiratory need).
-        - Insert after emotionally intense punctuation (! or ?) as humans naturally
-          pause and breathe after expressing strong emotion.
-        - Insert before dialogue segments to mimic the natural breath actors take
-          before speaking character lines.
-        - This creates biologically authentic breathing patterns rather than random insertion.
-        """
-        if not self.breath_sample:
-            return False
-        
-        word_count = len(chunk_text.split())
-        
-        # Context-aware breath triggers.
-        is_long_sentence = word_count > 18
-        
-        # Breath is needed for long sentences or emotional/dialogue contexts.
-        return is_long_sentence or has_emotional_punctuation or is_dialogue
-    
-    def _calculate_pause_duration(self, chunk_text):
-        """
-        Calculates appropriate pause duration based on punctuation and content.
-        
-        Prosodic timing variability for human realism:
-        - Sentence-ending pause: Base 550 ms ± 80 ms (replaces fixed 500 ms)
-        - Comma pause: Base 220 ms ± 40 ms (replaces fixed 200 ms)
-        - Paragraph pause: Base 1100 ms ± 120 ms (replaces fixed 1000 ms)
-        - Emotional punctuation (! ?): Base 650 ms ± 90 ms (replaces fixed 800 ms)
-        - Long sentences (>25 words): Insert mid-sentence micro pause (~150 ms)
-        - Irregular rhythm creates realism by avoiding robotic consistency.
-        """
-        word_count = len(chunk_text.split())
-        
-        # Paragraph breaks get longest pause with high variability.
-        if "\n\n" in chunk_text:
-            return self._get_jittered_pause(1100, 120)
-        
-        # Emotional punctuation gets moderate pause with variability.
-        elif chunk_text.rstrip().endswith(('!', '?')):
-            return self._get_jittered_pause(650, 90)
-        
-        # Sentence-ending period gets standard pause with variability.
-        elif chunk_text.rstrip().endswith('.'):
-            return self._get_jittered_pause(550, 80)
-        
-        # Comma gets short pause with moderate variability.
-        elif "," in chunk_text:
-            return self._get_jittered_pause(220, 40)
-        
-        # Default minimal pause.
+        breath = random.choice(pool)
+        breath = _resample_speed(breath, random.uniform(0.92, 1.08) * shorten)
+        if kind == 'inhale':
+            breath = _fade(breath, self.sample_rate, 70, 80)
         else:
-            return self._get_jittered_pause(150, 30)
-    
-    def _detect_emotional_context(self, chunk_text):
+            breath = _fade(breath, self.sample_rate, 25, 140)
+        return (breath * _db_to_gain(-random.uniform(*level_range))).astype(np.float32)
+    # ------------------------------------------------------------------
+    # Buffer helpers
+    # ------------------------------------------------------------------
+    def _append(self, samples):
+        """Adds audio to the output and advances the breath clock."""
+        if samples is None or samples.size == 0:
+            return
+        self._segments.append(samples)
+        self._since_breath += samples.size / self.sample_rate
+    def _append_silence(self, milliseconds):
+        self._append(_silence(self.sample_rate, milliseconds))
+    def _append_breath(self, kind, gap_before=(50, 130), gap_after=(40, 110), **kwargs):
+        """Adds a breath surrounded by short gaps and resets the breath clock."""
+        breath = self._make_breath(kind, **kwargs)
+        if breath is None:
+            return False
+        self._append_silence(random.randint(*gap_before))
+        self._append(breath)
+        self._append_silence(random.randint(*gap_after))
+        self._since_breath = 0.0
+        return True
+    @staticmethod
+    def _get_jittered_pause(base_milliseconds, jitter_range):
+        """Adds random variation to a pause so rhythm is never mechanical."""
+        return base_milliseconds + random.randint(-jitter_range, jitter_range)
+    # ------------------------------------------------------------------
+    # Text planning
+    # ------------------------------------------------------------------
+    def _split_sentences(self, text):
+        """Splits a line into sentences, avoiding abbreviations and initials."""
+        boundary = re.compile(r"([.!?…]+[\"”’')\]]*)\s+(?=[\"“‘'(\[]?[A-Z0-9])")
+        sentences = []
+        start = 0
+        for match in boundary.finditer(text):
+            candidate = text[start:match.end(1)]
+            last_word = re.findall(r"([A-Za-z.]+)\.$", candidate)
+            if last_word:
+                token = last_word[0].lower().strip('.')
+                if token in self.ABBREVIATIONS or (len(token) == 1 and token.isalpha()):
+                    continue
+            sentences.append(candidate)
+            start = match.end()
+        sentences.append(text[start:])
+        return sentences
+    def _plan_units(self, chunk_text):
         """
-        Detects emotional cues in text for dynamic adjustment.
-        
-        Emotional intensity scaling:
-        - Exclamation marks indicate excitement or emphasis.
-        - Question marks indicate inquiry or uncertainty.
-        - Ellipses indicate trailing thought or hesitation.
-        - Short fragmented sentences indicate urgency or impact.
-        - This creates narrative dimensionality through prosodic variation.
+        Breaks a chunk into sentence units annotated with paragraph/heading structure.
+        A chunk ending in a blank line means the next chunk starts a new paragraph.
         """
-        has_exclamation = '!' in chunk_text
-        has_question = '?' in chunk_text
-        has_ellipsis = '...' in chunk_text
-        is_short_fragment = len(chunk_text.split()) < 5
-        is_dialogue = '"' in chunk_text or "'" in chunk_text
-        
-        return {
-            'has_emotional_punctuation': has_exclamation or has_question,
-            'has_ellipsis': has_ellipsis,
-            'is_short_fragment': is_short_fragment,
-            'is_dialogue': is_dialogue
-        }
-    
+        ends_paragraph = bool(re.search(r'\n\s*\n\s*$', chunk_text))
+        units = []
+        for paragraph in re.split(r'\n\s*\n', chunk_text):
+            paragraph_units = []
+            for line in paragraph.split('\n'):
+                line = line.strip()
+                if not line:
+                    continue
+                sentences = [s.strip() for s in self._split_sentences(line) if s.strip()]
+                for sentence in sentences:
+                    stripped = sentence.rstrip(CLOSING_CHARS)
+                    last = stripped[-1:]
+                    is_terminal = last in tuple(TERMINAL_CHARS)
+                    is_heading = (
+                        len(sentences) == 1
+                        and not is_terminal
+                        and last not in (',', ';', ':', '')
+                        and len(sentence.split()) <= 14
+                    )
+                    paragraph_units.append({
+                        'text': sentence, 'heading': is_heading,
+                        'para_start': False, 'para_end': False,
+                    })
+            if paragraph_units:
+                paragraph_units[0]['para_start'] = True
+                paragraph_units[-1]['para_end'] = True
+                units.extend(paragraph_units)
+        if units:
+            units[0]['para_start'] = units[0]['para_start'] and self._pending_para_start
+            units[-1]['para_end'] = ends_paragraph
+        return units
+    @staticmethod
+    def _find_comma_split(text):
+        """Finds a comma near the middle of the sentence with enough words on both sides."""
+        candidates = [m.end() for m in re.finditer(r',\s+', text)]
+        valid = [
+            c for c in candidates
+            if len(text[:c].split()) >= 4 and len(text[c:].split()) >= 4
+        ]
+        if not valid:
+            return None
+        return min(valid, key=lambda c: abs(c - len(text) / 2))
+    # ------------------------------------------------------------------
+    # Prosody
+    # ------------------------------------------------------------------
+    def _pick_speed(self, text, is_heading):
+        """
+        Speaking rate follows a slow random walk around the base speed, so pace drifts
+        gradually like a real narrator. Content adjusts it: short punchy sentences and
+        trailing thoughts are slower, long sentences and exclamations a little quicker.
+        """
+        base = self.BASE_SPEED
+        self.speed_state += (base - self.speed_state) * 0.2 + random.uniform(-0.015, 0.015)
+        self.speed_state = min(max(self.speed_state, base - 0.05), base + 0.05)
+        speed = self.speed_state
+        words = len(text.split())
+        stripped = text.rstrip(CLOSING_CHARS)
+        if is_heading:
+            speed -= 0.06
+        elif '...' in text or '…' in text:
+            speed -= 0.05
+        elif stripped.endswith('!'):
+            speed += 0.02
+        if not is_heading:
+            if words < 5:
+                speed -= 0.03
+            elif words > 30:
+                speed += 0.02
+        return min(max(speed, 0.8), 1.08)
+    def _pause_ms(self, unit):
+        """Pause after a unit, based on punctuation and paragraph structure."""
+        text = unit['text'].rstrip(CLOSING_CHARS)
+        last = text[-1:]
+        if unit['para_end']:
+            base, jitter = (1150, 150) if unit['heading'] else (950, 140)
+        elif unit['heading']:
+            base, jitter = 800, 120
+        elif text.endswith(('...', '…')):
+            base, jitter = 700, 120
+        elif last in ('!', '?'):
+            base, jitter = 540, 90
+        elif last == '.':
+            base, jitter = 470, 80
+        elif last in (':', ';'):
+            base, jitter = 380, 60
+        else:
+            base, jitter = 170, 40
+        return max(60, self._get_jittered_pause(base, jitter))
+    def _blend_voice(self, is_dialogue):
+        """Per-sentence voice blend. Quoted speech leans toward the second voice."""
+        try:
+            ratio = self.voice_blender.get_dynamic_blend_ratio(self.config.blend_ratio)
+            if is_dialogue:
+                ratio = max(0.4, ratio - 0.15)
+            return self.voice_blender.blend(self.config.voice_1, self.config.voice_2, ratio)
+        except Exception:
+            return self.hybrid_voice
+    # ------------------------------------------------------------------
+    # Synthesis
+    # ------------------------------------------------------------------
+    def _synthesize(self, text, speed, voice):
+        """Runs the TTS model and returns one float32 array."""
+        self._active_voice = voice
+        pieces = []
+        voice_arg = voice if isinstance(voice, str) else self.config.voice_1
+        for _, _, audio in self.pipeline(text, voice=voice_arg, speed=speed, split_pattern=r'\n+'):
+            if audio is None:
+                continue
+            if isinstance(audio, torch.Tensor):
+                audio = audio.detach().cpu().numpy()
+            pieces.append(np.asarray(audio, dtype=np.float32).reshape(-1))
+        if not pieces:
+            return np.zeros(0, dtype=np.float32)
+        return np.concatenate(pieces)
+    def _render_speech(self, text, speed, voice, level_db=0.0):
+        """Synthesizes text, trims dead air, matches loudness, and smooths the edges."""
+        samples = self._synthesize(text, speed, voice)
+        samples = _trim_silence(samples, self.sample_rate)
+        if samples.size == 0:
+            return samples
+        # A little level variation between sentences, as with real vocal effort.
+        target = SPEECH_RMS_DB + level_db + random.uniform(-1.0, 1.0)
+        samples = _normalize_rms(samples, target)
+        return _fade(samples, self.sample_rate, 6, 10)
+    def _render_filler(self, voice):
+        """Synthesizes a soft, slightly drawn-out hesitation sound."""
+        text = f"{random.choice(self.FILLERS)},"
+        try:
+            samples = self._render_speech(text, 0.85, voice, level_db=-4.0)
+        except Exception as e:
+            log.debug(f"Filler synthesis failed: {e}")
+            return None
+        if samples.size < int(self.sample_rate * 0.12) or samples.size > int(self.sample_rate * 1.5):
+            return None
+        return samples
+    def _render_unit(self, unit):
+        """
+        Renders one sentence. May include a mid-sentence breath (very long sentences)
+        or a hesitation filler. Returns (audio, breathed_mid_sentence).
+        """
+        text = unit['text']
+        words = len(text.split())
+        is_dialogue = any(q in text for q in '"“”')
+        voice = self._blend_voice(is_dialogue)
+        speed = self._pick_speed(text, unit['heading'])
+        self._sentences_since_filler += 1
+        split_at = None if unit['heading'] else self._find_comma_split(text)
+        if split_at and words > 28 and self.inhales and random.random() < 0.5:
+            first = self._render_speech(text[:split_at].strip(), speed, voice)
+            second = self._render_speech(text[split_at:].strip(), speed, voice)
+            if first.size and second.size:
+                pieces = [first, _silence(self.sample_rate, random.randint(50, 100))]
+                breath = self._make_breath('inhale', level_range=(14.0, 20.0), shorten=1.3)
+                if breath is not None:
+                    pieces += [breath, _silence(self.sample_rate, random.randint(30, 70))]
+                pieces.append(second)
+                return np.concatenate(pieces), breath is not None
+        wants_filler = (
+            not unit['heading']
+            and words >= 7
+            and self.disfluency_rate > 0
+            and self._sentences_since_filler >= 3
+            and random.random() < self.disfluency_rate * (1.5 if is_dialogue else 1.0)
+        )
+        if wants_filler:
+            filler = self._render_filler(voice)
+            if filler is not None:
+                self._sentences_since_filler = 0
+                if split_at:
+                    first = self._render_speech(text[:split_at].strip(), speed, voice)
+                    second = self._render_speech(text[split_at:].strip(), speed, voice)
+                    if first.size and second.size:
+                        return np.concatenate([
+                            first, _silence(self.sample_rate, random.randint(80, 150)),
+                            filler, _silence(self.sample_rate, random.randint(70, 130)),
+                            second,
+                        ]), False
+                body = self._render_speech(text, speed, voice)
+                if body.size:
+                    return np.concatenate([
+                        filler, _silence(self.sample_rate, random.randint(120, 220)), body,
+                    ]), False
+        return self._render_speech(text, speed, voice), False
+    def _process_unit(self, unit):
+        """Adds breath, speech, optional exhale, and pause for one sentence."""
+        text = unit['text']
+        words = len(text.split())
+        emotional = text.rstrip(CLOSING_CHARS).endswith(('!', '?'))
+        # Lung-capacity model: breathe at paragraph starts, after ~6-11 s of speech,
+        # before long sentences, and after emotional ones.
+        if self.inhales:
+            needs_breath = (
+                (unit['para_start'] and random.random() < 0.85)
+                or self._since_breath > random.uniform(6.0, 11.0)
+                or (words > 18 and self._since_breath > 3.5 and random.random() < 0.45)
+                or (emotional and self._since_breath > 4.0 and random.random() < 0.4)
+            )
+            if needs_breath:
+                self._append_breath('inhale')
+        audio, breathed_mid_sentence = self._render_unit(unit)
+        if audio.size == 0:
+            return
+        self._append(audio)
+        if breathed_mid_sentence:
+            self._since_breath = 0.0
+        if self.exhales and words > 26 and random.random() < 0.25:
+            self._append_breath('exhale', gap_before=(40, 120), gap_after=(20, 60), level_range=(13.0, 19.0))
+        self._append_silence(self._pause_ms(unit))
     def generate_audio(self, text_chunks):
         """
-        Generates complete audiobook from text chunks with natural pacing, breaths, and pauses.
-        Returns a combined AudioSegment ready for post-processing.
+        Generates audio for one section from its text chunks.
+        Returns a mono float32 numpy array at the configured sample rate.
         """
-        audio_segments = []
-        previous_chunk = ""
-        
+        self._reset_state()
         original_load_voice = self.pipeline.load_voice
-        self.pipeline.load_voice = lambda x: self.hybrid_voice
-        
+        def patched_load_voice(name):
+            if isinstance(self._active_voice, str):
+                return original_load_voice(self._active_voice)
+            return self._active_voice
+        self.pipeline.load_voice = patched_load_voice
         chunk_bar = tqdm(text_chunks, desc="  Chunks", unit="chunk", leave=False, position=1)
-        
-        for i, chunk_text in enumerate(chunk_bar):
-            if not chunk_text.strip():
-                continue
-            
-            try:
-                emotional_context = self._detect_emotional_context(chunk_text)
-                
-                # Add breath at paragraph start
-                is_paragraph_start = i == 0 or previous_chunk.endswith('\n\n') or '\n\n' in previous_chunk[-10:]
-                
-                if is_paragraph_start and self.breath_sample:
-                    pre_silence = random.randint(150, 250)
-                    post_silence = random.randint(100, 180)
-                    audio_segments.append(AudioSegment.silent(duration=pre_silence, frame_rate=self.config.sample_rate))
-                    varied_breath = self._get_varied_breath()
-                    if varied_breath:
-                        audio_segments.append(varied_breath)
-                    audio_segments.append(AudioSegment.silent(duration=post_silence, frame_rate=self.config.sample_rate))
-                elif self._should_add_breath(
-                    chunk_text,
-                    emotional_context['has_emotional_punctuation'],
-                    emotional_context['is_dialogue']
-                ):
-                    pre_silence = random.randint(100, 200)
-                    post_silence = random.randint(80, 150)
-                    audio_segments.append(AudioSegment.silent(duration=pre_silence, frame_rate=self.config.sample_rate))
-                    varied_breath = self._get_varied_breath()
-                    if varied_breath:
-                        audio_segments.append(varied_breath)
-                    audio_segments.append(AudioSegment.silent(duration=post_silence, frame_rate=self.config.sample_rate))
-                
-                if emotional_context['has_emotional_punctuation'] and '!' in chunk_text:
-                    base_speed = random.uniform(0.92, 0.98)
-                elif emotional_context['has_ellipsis']:
-                    base_speed = random.uniform(0.84, 0.90)
-                else:
-                    base_speed = random.uniform(0.88, 0.94)
-                
-                current_speed = base_speed + random.uniform(-0.02, 0.02)
-                
-                pitch_drift = random.uniform(-0.15, 0.15)
-                self.pitch_drift_accumulator += pitch_drift
-                self.pitch_drift_accumulator = max(-0.2, min(0.2, self.pitch_drift_accumulator))
-                
-                if "\n\n" in chunk_text:
-                    self.pitch_drift_accumulator = 0.0
-                
-                generator = self.pipeline(chunk_text, voice=self.config.voice_1, speed=current_speed, split_pattern=r'\n+')
-                
-                for _, _, audio_tensor in generator:
-                    if isinstance(audio_tensor, torch.Tensor):
-                        audio_numpy = audio_tensor.cpu().numpy()
-                    else:
-                        audio_numpy = audio_tensor
-                    
-                    audio_int16 = (audio_numpy * 32767).astype(np.int16)
-                    segment = AudioSegment(
-                        audio_int16.tobytes(), 
-                        frame_rate=self.config.sample_rate,
-                        sample_width=2, 
-                        channels=1
-                    )
-                    fade_duration = random.randint(5, 8)
-                    segment = segment.fade_in(fade_duration).fade_out(fade_duration)
-                    audio_segments.append(segment)
-                
-                pause_milliseconds = self._calculate_pause_duration(chunk_text)
-                audio_segments.append(AudioSegment.silent(duration=pause_milliseconds, frame_rate=self.config.sample_rate))
-                previous_chunk = chunk_text
-                
-            except Exception as e:
-                log.error(f"Failed on chunk {i+1}/{len(text_chunks)}: {e}")
-                log.debug(f"Chunk content: {chunk_text[:100]}...")
-                log.debug(traceback.format_exc())
-                continue
-        
-        chunk_bar.close()
-        self.pipeline.load_voice = original_load_voice
-        return sum(audio_segments)
-
-
+        try:
+            self._append_silence(400)
+            for i, chunk_text in enumerate(chunk_bar):
+                if not chunk_text.strip():
+                    continue
+                units = self._plan_units(chunk_text)
+                for unit in units:
+                    try:
+                        self._process_unit(unit)
+                    except Exception as e:
+                        log.error(f"Failed on sentence in chunk {i+1}/{len(text_chunks)}: {e}")
+                        log.debug(traceback.format_exc())
+                if units:
+                    self._pending_para_start = units[-1]['para_end']
+            self._append_silence(700)
+        finally:
+            chunk_bar.close()
+            self.pipeline.load_voice = original_load_voice
+        if not self._segments:
+            return np.zeros(0, dtype=np.float32)
+        return np.concatenate(self._segments)
 class AudioPostProcessor:
-    """Applies professional audio engineering effects to enhance the final audiobook quality."""
-    
+    """Applies mastering to the generated narration and exports the final MP3."""
+    TARGET_LUFS = -19.0
+    PEAK_CEILING_DB = -1.5
+    ROOM_TONE_DB = -62.0
+    MP3_BITRATE_KBPS = 192
     def __init__(self):
         self.pedalboard = self._create_signal_chain()
-    
+        self.limiter = Pedalboard([Limiter(threshold_db=self.PEAK_CEILING_DB, release_ms=120.0)])
     def _create_signal_chain(self):
         """
-        Creates a professional audio mastering chain following the Ultra-Human Mimicry profile.
-        
-        Signal chain order for maximum realism:
-        1. Subtractive EQ (clean before enhance)
-        2. Transient Compression (catch peaks)
-        3. Saturation (analog warmth)
-        4. Glue Compression (consistency)
-        5. Additive EQ (enhance presence)
-        6. Micro Reverb (subtle space)
-        7. Limiter (prevent clipping, -3 dB ceiling)
-        
-        Philosophy: Human realism through controlled imperfection and biological authenticity.
+        Creates the voice processing chain. Each stage is gentle: TTS output is already
+        clean, so the goal is to fix its typical thin, slightly harsh character rather
+        than to add effects.
+        1. Subtractive EQ (rumble, mud, harshness, sibilance)
+        2. Compression (even out levels while keeping dynamics)
+        3. Light saturation (harmonics against digital sterility)
+        4. Additive EQ (body, presence, air)
+        5. Micro reverb (a trace of room so speech is not "in a void")
+        Loudness normalization, room tone and the peak limiter run afterwards.
         """
         return Pedalboard([
-            # STAGE 1: SUBTRACTIVE EQ - Clean before enhance.
-            # Cut mud in the 280-320 Hz range to remove boxiness and improve clarity.
-            # This frequency range often accumulates in TTS output and clouds the voice.
-            PeakFilter(cutoff_frequency_hz=300, gain_db=-2.0, q=1.2),
-            
-            # Reduce harshness in the 3.5-4.5 kHz range where digital artifacts accumulate.
-            # This prevents listener fatigue from piercing frequencies.
-            PeakFilter(cutoff_frequency_hz=4000, gain_db=-2.0, q=2.0),
-            
-            # De-esser: reduce harsh sibilant sounds (S, T, SH) at 6500 Hz.
-            # High Q value (3.0) creates a narrow notch that targets only the problematic
-            # frequency range without affecting overall voice clarity.
-            PeakFilter(cutoff_frequency_hz=6500, gain_db=-4.0, q=3.0),
-            
-            # STAGE 2: TRANSIENT COMPRESSION - Catch peaks instantly.
-            # Fast attack (1ms) prevents sudden loud sounds from causing distortion.
-            # The 3.5:1 ratio aggressively reduces signals above -12 dB.
-            # Fast 60ms release allows quick recovery between words for natural dynamics.
-            Compressor(threshold_db=-12.0, ratio=3.5, attack_ms=1.0, release_ms=60.0),
-            
-            # STAGE 3: HARMONIC SATURATION - Add analog warmth.
-            # Very light even-order saturation (1.5-2.0 dB drive) adds harmonics that create
-            # analog warmth and reduce digital sterility. This mimics tube preamps or tape,
-            # increasing perceived vocal density without audible distortion.
-            Distortion(drive_db=1.8),
-            
-            # STAGE 4: GLUE COMPRESSION - Smooth overall dynamics.
-            # Slow attack (25ms) provides "glue compression" that smooths loudness variations
-            # between sentences. The gentle 1.4:1 ratio and slow 220ms release create
-            # cohesive, consistent volume throughout without sounding obviously compressed.
-            # This avoids audible pumping artifacts.
-            Compressor(threshold_db=-20.0, ratio=1.4, attack_ms=25.0, release_ms=220.0),
-            
-            # STAGE 5: ADDITIVE EQ - Enhance after compression.
-            # Low shelf filter boosts bass frequencies below 120 Hz for warmth and fullness.
-            # This simulates the proximity effect of close microphone placement.
-            LowShelfFilter(cutoff_frequency_hz=120, gain_db=2.5, q=0.7),
-            
-            # Peak filter at 200 Hz enhances the fundamental frequency range of human voice,
-            # adding body and chest resonance for richer, more present sound.
-            PeakFilter(cutoff_frequency_hz=200, gain_db=3.0, q=1.0),
-            
-            # High shelf filter boosts frequencies above 12 kHz, adding "air" and sparkle.
-            # This enhances clarity and creates a sense of openness.
-            HighShelfFilter(cutoff_frequency_hz=12000, gain_db=1.5),
-            
-            # STAGE 6: MICRO REVERB - Invisible room ambience.
-            # Ultra-subtle micro-booth reverb creates physical space without being detectable.
-            # Room size 0.05-0.07 creates tight space, high damping (0.9) absorbs frequencies
-            # quickly, and 1-1.5% wet level adds just enough ambience to remove digital
-            # silence artifacts. Reverb should never be consciously heard.
-            Reverb(room_size=0.06, damping=0.9, wet_level=0.012, dry_level=0.988),
-            
-            # STAGE 7: LIMITER - Prevent clipping with -3 dB ceiling.
-            # Set at -3.0 dB threshold (not -1.0 dB) to provide headroom for distribution.
-            # This catches any peaks that exceed the threshold and instantly reduces them,
-            # ensuring the audio never exceeds -3 dBFS. The 100ms release prevents pumping
-            # artifacts while maintaining transparent peak control. This is the final safety
-            # stage before normalization to -19 LUFS for audiobook standards.
-            Limiter(threshold_db=-3.0, release_ms=100.0),
+            # Remove inaudible low-frequency rumble that wastes headroom.
+            HighpassFilter(cutoff_frequency_hz=70),
+            # Clear boxiness and TTS "mud".
+            PeakFilter(cutoff_frequency_hz=300, gain_db=-1.5, q=1.0),
+            # Soften the upper-mid harshness typical of neural vocoders.
+            PeakFilter(cutoff_frequency_hz=4000, gain_db=-1.5, q=1.5),
+            # Static de-esser: gentle, broad dip where sibilants concentrate.
+            PeakFilter(cutoff_frequency_hz=6500, gain_db=-2.5, q=2.0),
+            # Peak control, moderate ratio so speech keeps its natural dynamics.
+            Compressor(threshold_db=-18.0, ratio=2.2, attack_ms=6.0, release_ms=120.0),
+            # Very light saturation for warmth.
+            Distortion(drive_db=1.2),
+            # Slow "glue" compression for consistency between sentences.
+            Compressor(threshold_db=-22.0, ratio=1.4, attack_ms=25.0, release_ms=250.0),
+            # Chest/body warmth (proximity effect).
+            LowShelfFilter(cutoff_frequency_hz=120, gain_db=1.5, q=0.7),
+            PeakFilter(cutoff_frequency_hz=220, gain_db=1.5, q=0.8),
+            # Intelligibility and presence.
+            PeakFilter(cutoff_frequency_hz=2800, gain_db=1.5, q=0.8),
+            # The TTS output is 24 kHz (12 kHz bandwidth); add air below that limit.
+            HighShelfFilter(cutoff_frequency_hz=8000, gain_db=1.5),
+            # Tiny room, barely audible, glues breaths and speech together.
+            Reverb(room_size=0.08, damping=0.8, wet_level=0.02, dry_level=0.98),
         ])
-    
+    def _normalize_loudness(self, audio, sample_rate):
+        """Normalizes integrated loudness to the audiobook target (about -19 LUFS)."""
+        gain_db = None
+        if pyln is not None:
+            try:
+                meter = pyln.Meter(sample_rate)
+                loudness = meter.integrated_loudness(audio.T.astype(np.float64))
+                if np.isfinite(loudness):
+                    gain_db = self.TARGET_LUFS - loudness
+            except Exception as e:
+                log.debug(f"LUFS measurement failed ({e}); using RMS fallback.")
+        if gain_db is None:
+            gain_db = self.TARGET_LUFS - _rms_db(audio)
+        gain_db = max(-20.0, min(20.0, gain_db))
+        return (audio * _db_to_gain(gain_db)).astype(np.float32)
+    def _add_room_tone(self, audio, sample_rate):
+        """
+        Mixes in very quiet low-passed noise. Real recordings never contain digital
+        silence, and perfectly silent gaps make synthetic speech sound artificial.
+        """
+        noise = np.random.randn(1, audio.shape[1]).astype(np.float32)
+        noise = Pedalboard([LowpassFilter(cutoff_frequency_hz=2500)])(noise, sample_rate)
+        noise = _normalize_rms(noise[0], self.ROOM_TONE_DB)
+        return (audio + noise[np.newaxis, :]).astype(np.float32)
     def process_audio(self, input_path, output_path):
         """
-        Applies the signal chain to the raw audio file and exports the final processed version.
+        Applies the mastering chain to the raw audio file and exports the final MP3.
         Returns dictionary containing audio metadata (duration, file size, format info).
         """
-        
-        # Read raw audio file.
         with AudioFile(str(input_path)) as f:
             audio = f.read(f.frames)
             sample_rate = f.samplerate
-        
-        # Apply processing chain.
+        if audio.shape[0] > 1:
+            audio = audio.mean(axis=0, keepdims=True)
         processed_audio = self.pedalboard(audio, sample_rate)
-        
-        # Export final audio.
-        with AudioFile(str(output_path), 'w', sample_rate, processed_audio.shape[0]) as f:
+        processed_audio = self._normalize_loudness(processed_audio, sample_rate)
+        processed_audio = self._add_room_tone(processed_audio, sample_rate)
+        processed_audio = self.limiter(processed_audio, sample_rate)
+        with AudioFile(
+            str(output_path), 'w', sample_rate, processed_audio.shape[0],
+            quality=self.MP3_BITRATE_KBPS
+        ) as f:
             f.write(processed_audio)
-        
-        # Calculate audio metadata
         duration_seconds = processed_audio.shape[1] / sample_rate
         file_size_mb = os.path.getsize(output_path) / (1024 * 1024)
-        
         metadata = {
             "duration_seconds": duration_seconds,
             "duration_formatted": self._format_duration(duration_seconds),
@@ -772,23 +926,20 @@ class AudioPostProcessor:
             "bit_depth": 16,
             "format": "MP3"
         }
-        
         return metadata
-    
     def _format_duration(self, seconds):
         """Formats duration in seconds to HH:MM:SS format."""
         hours = int(seconds // 3600)
         minutes = int((seconds % 3600) // 60)
         secs = int(seconds % 60)
         return f"{hours:02d}:{minutes:02d}:{secs:02d}"
-
-
 class AudiobookPipeline:
     """Main orchestrator for the complete audiobook generation workflow."""
     
     def __init__(self, args, output_directory, voice_type):
         self.args = args
         self.config = AudiobookConfig(output_directory, voice_type)
+        self.config.disfluency = getattr(args, 'disfluency', 'medium')
         self._initialize_models()
     
     def _initialize_models(self):
@@ -810,8 +961,8 @@ class AudiobookPipeline:
         
         # Create hybrid voice by blending two voice profiles with 60/40 ratio.
         self.hybrid_voice = voice_blender.blend_voices(
-            self.config.voice_1, 
-            self.config.voice_2, 
+            self.config.voice_1,
+            self.config.voice_2,
             self.config.blend_ratio
         )
         
@@ -897,7 +1048,7 @@ class AudiobookPipeline:
                     chapter_audio = audio_generator.generate_audio(chunks)
                     
                     raw_path = self.config.temp_dir / f'{safe_title}_raw.wav'
-                    chapter_audio.export(str(raw_path), format='wav')
+                    self._write_raw_audio(chapter_audio, raw_path)
                     
                     # Submit post-processing to CPU thread pool
                     output_file = self.config.output_dir / f'{safe_title}.mp3'
@@ -988,6 +1139,12 @@ class AudiobookPipeline:
         if self.args.keep_artifacts:
             log.info(f"Artifacts: {self.config.temp_dir}")
     
+    def _write_raw_audio(self, samples, path):
+        """Writes the generated float32 narration to a 32-bit float WAV (no int16 quantization)."""
+        if samples.size == 0:
+            raise ValueError("No audio was generated for this section")
+        with AudioFile(str(path), 'w', self.config.sample_rate, 1, bit_depth=32) as f:
+            f.write(samples.reshape(1, -1).astype(np.float32))
     def _post_process_section(self, post_processor, raw_path, output_file):
         """Runs pedalboard + MP3 export in a thread pool worker."""
         audio_metadata = post_processor.process_audio(raw_path, output_file)
@@ -1035,6 +1192,7 @@ def parse_arguments():
     parser.add_argument('--voice-type', choices=['male', 'female'], default='female', help='Voice gender for narration')
     parser.add_argument('--start-chapter', type=str, help='Starting chapter index')
     parser.add_argument('--end-chapter', type=str, help='Ending chapter index')
+    parser.add_argument('--disfluency', choices=['off', 'light', 'medium', 'heavy'], default='medium', help="Amount of spoken fillers (um, uh, hmm) added to narration; 'off' reads the text as written")
     parser.add_argument('--keep-artifacts', action='store_true', help='Retain intermediate files (raw markdown, processed text, raw audio)')
     parser.add_argument('--extract-only', action='store_true', help='Extract text artifacts only, no audio generation')
     parser.add_argument('--print-toc', action='store_true', help='Print table of contents with indexes and exit')

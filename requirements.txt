@@ -5,8 +5,8 @@ beautifulsoup4
 markdownify
 markdown
 kokoro
-pydub
 langchain-text-splitters
 pedalboard
 tqdm
 psutil
+pyloudnorm
