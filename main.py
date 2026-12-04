@@ -468,6 +468,9 @@ class AudioGenerator:
     - Punctuation- and structure-aware pauses with jitter.
     """
     BASE_SPEED = 0.96
+    # Extra attenuation (dB) applied to every breath, on top of the per-breath ranges below.
+    # Raise it for quieter breaths, lower it (or use 0) for louder ones.
+    BREATH_EXTRA_ATTENUATION_DB = 14.0
     DISFLUENCY_RATES = {'off': 0.0, 'light': 0.05, 'medium': 0.12, 'heavy': 0.22}
     # Explicit phonemes ("[word](/phonemes/)") make the TTS voice a hesitation sound
     # instead of trying to read the letters.
@@ -529,12 +532,27 @@ class AudioGenerator:
         if not pool:
             return None
         breath = random.choice(pool)
-        breath = _resample_speed(breath, random.uniform(0.92, 1.08) * shorten)
+        # Real breaths between phrases are short: about 0.35-0.55 s for an inhale and
+        # 0.2-0.35 s for a small exhale. The templates are longer, so fit them to a random
+        # target length by cropping around the loudest part, then speeding up slightly.
+        low, high = (0.35, 0.55) if kind == 'inhale' else (0.20, 0.35)
+        target = random.uniform(low, high) / max(shorten, 1e-3)
+        target_samples = int(target * self.sample_rate)
+        max_speedup = 1.25
+        keep = int(target_samples * max_speedup)
+        if breath.size > keep:
+            window = max(1, self.sample_rate // 50)
+            envelope = np.convolve(np.abs(breath), np.ones(window) / window, mode='same')
+            center = int(np.argmax(envelope))
+            start = min(max(0, center - keep // 2), breath.size - keep)
+            breath = breath[start:start + keep]
+        breath = _resample_speed(breath, max(breath.size / target_samples, 0.9))
         if kind == 'inhale':
-            breath = _fade(breath, self.sample_rate, 70, 80)
+            breath = _fade(breath, self.sample_rate, 90, 110)
         else:
-            breath = _fade(breath, self.sample_rate, 25, 140)
-        return (breath * _db_to_gain(-random.uniform(*level_range))).astype(np.float32)
+            breath = _fade(breath, self.sample_rate, 40, 130)
+        gain_db = random.uniform(*level_range) + self.BREATH_EXTRA_ATTENUATION_DB
+        return (breath * _db_to_gain(-gain_db)).astype(np.float32)
     # ------------------------------------------------------------------
     # Buffer helpers
     # ------------------------------------------------------------------
@@ -546,7 +564,7 @@ class AudioGenerator:
         self._since_breath += samples.size / self.sample_rate
     def _append_silence(self, milliseconds):
         self._append(_silence(self.sample_rate, milliseconds))
-    def _append_breath(self, kind, gap_before=(50, 130), gap_after=(40, 110), **kwargs):
+    def _append_breath(self, kind, gap_before=(40, 100), gap_after=(30, 80), **kwargs):
         """Adds a breath surrounded by short gaps and resets the breath clock."""
         breath = self._make_breath(kind, **kwargs)
         if breath is None:
@@ -776,10 +794,10 @@ class AudioGenerator:
         # before long sentences, and after emotional ones.
         if self.inhales:
             needs_breath = (
-                (unit['para_start'] and random.random() < 0.85)
-                or self._since_breath > random.uniform(6.0, 11.0)
-                or (words > 18 and self._since_breath > 3.5 and random.random() < 0.45)
-                or (emotional and self._since_breath > 4.0 and random.random() < 0.4)
+                (unit['para_start'] and random.random() < 0.5)
+                or self._since_breath > random.uniform(10.0, 16.0)
+                or (words > 22 and self._since_breath > 6.0 and random.random() < 0.3)
+                or (emotional and self._since_breath > 6.0 and random.random() < 0.2)
             )
             if needs_breath:
                 self._append_breath('inhale')
@@ -789,7 +807,7 @@ class AudioGenerator:
         self._append(audio)
         if breathed_mid_sentence:
             self._since_breath = 0.0
-        if self.exhales and words > 26 and random.random() < 0.25:
+        if self.exhales and words > 30 and random.random() < 0.1:
             self._append_breath('exhale', gap_before=(40, 120), gap_after=(20, 60), level_range=(13.0, 19.0))
         self._append_silence(self._pause_ms(unit))
     def generate_audio(self, text_chunks):
