@@ -4,9 +4,7 @@ A text-to-speech audiobook generator that converts EPUB and Markdown files into 
 
 ## Why I built this
 
-I've dealt with severe eye strain for years, caused by bad reading angles, too much screen time and an old gym injury. As a software developer I need a screen to earn my living, but working for too long can leave me suffering for days. The Pomodoro technique helped, but the tools I tried couldn't stop me from overworking. So I built Storytime to turn books into audiobooks I can listen to with my eyes closed.
-
-I use it myself, and I've finished a couple of books with it so far.
+I've dealt with severe eye strain for years, caused by bad reading angles and too much screen time. So I built Storytime to turn books into audiobooks I can listen to with my eyes closed. I use it myself, and I've finished a couple of books with it so far.
 
 ## Built on Kokoro
 
