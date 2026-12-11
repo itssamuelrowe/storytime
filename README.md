@@ -6,7 +6,7 @@ A text-to-speech audiobook generator that converts EPUB and Markdown files into 
 
 - Converts EPUB and Markdown files to MP3 audiobooks
 - Generates separate MP3 files for each chapter/section
-- Hybrid voice blending for natural-sounding narration (default female: af_heart/af_nicole 50/50; male: am_michael/am_fenrir/am_puck)
+- Hybrid voice blending for natural-sounding narration (default female: af_heart/af_bella/af_sarah; male: am_michael/am_fenrir/am_puck)
 - Professional audio post-processing (EQ, compression, -19 LUFS loudness normalization, 192 kbps MP3)
 - Human-like delivery: sentence-level pacing, varied breaths, optional fillers, per-sentence voice variation
 - Interactive chapter selection (EPUB)
@@ -39,7 +39,7 @@ Supported formats: `.epub`, `.md`
 | `--start-chapter` | Optional | Starting chapter index, 0-based (EPUB only) |
 | `--end-chapter` | Optional | Ending chapter index, 0-based, inclusive (EPUB only) |
 | `--voices` | Optional | Custom voice blend, e.g. `af_heart:0.6,af_bella:0.4`. Weights are normalized; give a weight for every voice (a missing weight counts as 1.0). Overrides the default blend |
-| `--disfluency` | Optional | Spoken fillers (um, uh, hmm): `off`, `light`, `medium`, `heavy` (default: `medium`). `off` reads the text as written |
+| `--disfluency` | Optional | Spoken fillers (um, uh, hmm): `off`, `light`, `medium`, `heavy` (default: `off`). `off` reads the text as written |
 | `--keep-artifacts` | Flag | Retain intermediate files (raw markdown, processed text, raw audio) |
 | `--extract-only` | Flag | Extract text artifacts only, no audio generation |
 | `--print-toc` | Flag | Print table of contents with indexes and exit (EPUB only) |

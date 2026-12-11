@@ -90,7 +90,7 @@ class AudiobookConfig:
     # have ~0.8 cosine similarity), which keeps the blend coherent. The third voice adds a
     # little softness and variety. am_adam was dropped (graded F+).
     DEFAULT_VOICES = {
-        'female': [('af_heart', 0.50), ('af_nicole', 0.50)],
+        'female': [('af_heart', 0.50), ('af_bella', 0.30), ('af_sarah', 0.20)],
         'male': [('am_michael', 0.50), ('am_fenrir', 0.30), ('am_puck', 0.20)],
     }
     @staticmethod
@@ -492,7 +492,7 @@ class AudioGenerator:
     - Optional non-lexical fillers ("um", "uh", "hmm") placed at natural hesitation points.
     - Punctuation- and structure-aware pauses with jitter.
     """
-    BASE_SPEED = 0.96
+    BASE_SPEED = 1.0
     # Extra attenuation (dB) applied to every breath, on top of the per-breath ranges below.
     # Raise it for quieter breaths, lower it (or use 0) for louder ones.
     BREATH_EXTRA_ATTENUATION_DB = 14.0
@@ -514,7 +514,7 @@ class AudioGenerator:
         self.config = config
         self.voice_blender = voice_blender
         self.sample_rate = config.sample_rate
-        self.disfluency_rate = self.DISFLUENCY_RATES.get(getattr(config, 'disfluency', 'medium'), 0.12)
+        self.disfluency_rate = self.DISFLUENCY_RATES.get(getattr(config, 'disfluency', 'off'), 0.0)
         self.inhales = self._load_template('inhale')
         self.exhales = self._load_template('short-exhale')
         self.speed_state = self.BASE_SPEED
@@ -966,7 +966,7 @@ class AudiobookPipeline:
     def __init__(self, args, output_directory, voice_type):
         self.args = args
         self.config = AudiobookConfig(output_directory, voice_type, getattr(args, 'voices', None))
-        self.config.disfluency = getattr(args, 'disfluency', 'medium')
+        self.config.disfluency = getattr(args, 'disfluency', 'off')
         self._initialize_models()
     
     def _initialize_models(self):
@@ -1216,7 +1216,7 @@ def parse_arguments():
     parser.add_argument('--start-chapter', type=str, help='Starting chapter index')
     parser.add_argument('--end-chapter', type=str, help='Ending chapter index')
     parser.add_argument('--voices', help="Custom voice blend, e.g. 'af_heart:0.6,af_bella:0.4' (weights optional). Overrides the default blend for --voice-type")
-    parser.add_argument('--disfluency', choices=['off', 'light', 'medium', 'heavy'], default='medium', help="Amount of spoken fillers (um, uh, hmm) added to narration; 'off' reads the text as written")
+    parser.add_argument('--disfluency', choices=['off', 'light', 'medium', 'heavy'], default='off', help="Amount of spoken fillers (um, uh, hmm) added to narration; 'off' reads the text as written")
     parser.add_argument('--keep-artifacts', action='store_true', help='Retain intermediate files (raw markdown, processed text, raw audio)')
     parser.add_argument('--extract-only', action='store_true', help='Extract text artifacts only, no audio generation')
     parser.add_argument('--print-toc', action='store_true', help='Print table of contents with indexes and exit')
