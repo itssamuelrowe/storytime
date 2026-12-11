@@ -169,3 +169,7 @@ The tool validates chapter indexes and reports errors for:
 
 - Invalid start chapter index (out of range)
 - Invalid end chapter index (out of range or less than start)
+
+## License
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
