@@ -2,6 +2,33 @@
 
 A text-to-speech audiobook generator that converts EPUB and Markdown files into high-quality MP3 audiobooks with natural-sounding narration.
 
+## Why I built this
+
+I've dealt with severe eye strain for years, caused by bad reading angles, too much screen time and an old gym injury. As a software developer I need a screen to earn my living, but working for too long can leave me suffering for days. The Pomodoro technique helped, but the tools I tried couldn't stop me from overworking. So I built Storytime to turn books into audiobooks I can listen to with my eyes closed.
+
+I use it myself, and I've finished a couple of books with it so far.
+
+## Built on Kokoro
+
+Storytime is built on [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open-weight text-to-speech model with 82 million parameters. I love this model. It is small enough to run on a modest GPU (or a CPU), and it sounds far more natural than its size suggests.
+
+Storytime adds the parts around the model that make long-form listening pleasant:
+
+- Text extraction and cleanup for EPUB and Markdown
+- Sentence-level synthesis with natural pauses at punctuation, paragraphs and headings
+- Blending of several Kokoro voices into one, with small per-sentence variation
+- Loudness normalization and light mastering for comfortable, consistent playback
+
+## Audio sample
+
+Listen to [`samples/voice_test.mp3`](samples/voice_test.mp3), generated from [`samples/voice_test.md`](samples/voice_test.md) with the default female voice. GitHub does not play audio inline, so download the file or use the "Raw" link.
+
+To generate the same sample yourself:
+
+```bash
+python main.py samples/voice_test.md --output-dir sample_out
+```
+
 ## Features
 
 - Converts EPUB and Markdown files to MP3 audiobooks
@@ -15,7 +42,11 @@ A text-to-speech audiobook generator that converts EPUB and Markdown files into 
 
 ## Installation
 
+Kokoro requires Python 3.10 to 3.12. Python 3.13 and newer are not supported yet.
+
 ```bash
+python3.12 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -109,6 +140,34 @@ Use male voice narration:
 
 ```bash
 python main.py book.epub --voice-type male
+```
+
+#### Custom Voice Blend
+
+Blend your own voices with optional weights (weights are normalized):
+
+```bash
+python main.py book.epub --voices "af_heart:0.6,af_bella:0.4"
+python main.py book.epub --voice-type male --voices "am_michael:0.5,am_fenrir:0.3,am_puck:0.2"
+```
+
+#### Compare Voice Blends
+
+Render the sample text with several blends and listen to them back to back:
+
+```bash
+for blend in "af_heart" "af_heart:0.6,af_bella:0.4" "af_heart:0.5,af_nicole:0.5"; do
+  python main.py samples/voice_test.md --voices "$blend" \
+    --output-dir "blend_$(echo "$blend" | tr ':,' '__')"
+done
+```
+
+#### Add Spoken Fillers
+
+Fillers ("um", "uh", "hmm") are off by default. Turn them on for a more conversational feel:
+
+```bash
+python main.py book.epub --disfluency light
 ```
 
 #### Keep Intermediate Files
