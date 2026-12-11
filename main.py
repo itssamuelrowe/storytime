@@ -25,12 +25,9 @@ from pedalboard import (
     Compressor, 
     Reverb, 
     Limiter, 
-    Distortion, 
     HighShelfFilter, 
-    LowShelfFilter,
     PeakFilter,
-    HighpassFilter,
-    LowpassFilter
+    HighpassFilter
 )
 from pedalboard.io import AudioFile
 try:
@@ -876,7 +873,6 @@ class AudioPostProcessor:
     """Applies mastering to the generated narration and exports the final MP3."""
     TARGET_LUFS = -19.0
     PEAK_CEILING_DB = -1.5
-    ROOM_TONE_DB = -62.0
     MP3_BITRATE_KBPS = 192
     def __init__(self):
         self.pedalboard = self._create_signal_chain()
@@ -888,10 +884,10 @@ class AudioPostProcessor:
         than to add effects.
         1. Subtractive EQ (rumble, mud, harshness, sibilance)
         2. Compression (even out levels while keeping dynamics)
-        3. Light saturation (harmonics against digital sterility)
-        4. Additive EQ (body, presence, air)
-        5. Micro reverb (a trace of room so speech is not "in a void")
-        Loudness normalization, room tone and the peak limiter run afterwards.
+        3. Additive EQ (clarity and presence, no added low end)
+        4. Micro reverb (a trace of room so speech is not "in a void")
+        Loudness normalization and the peak limiter run afterwards. No noise or
+        saturation is added, so silent gaps stay clean.
         """
         return Pedalboard([
             # Remove inaudible low-frequency rumble that wastes headroom.
@@ -904,19 +900,14 @@ class AudioPostProcessor:
             PeakFilter(cutoff_frequency_hz=6500, gain_db=-2.5, q=2.0),
             # Peak control, moderate ratio so speech keeps its natural dynamics.
             Compressor(threshold_db=-18.0, ratio=2.2, attack_ms=6.0, release_ms=120.0),
-            # Very light saturation for warmth.
-            Distortion(drive_db=1.2),
             # Slow "glue" compression for consistency between sentences.
             Compressor(threshold_db=-22.0, ratio=1.4, attack_ms=25.0, release_ms=250.0),
-            # Chest/body warmth (proximity effect).
-            LowShelfFilter(cutoff_frequency_hz=120, gain_db=1.5, q=0.7),
-            PeakFilter(cutoff_frequency_hz=220, gain_db=1.5, q=0.8),
             # Intelligibility and presence.
-            PeakFilter(cutoff_frequency_hz=2800, gain_db=1.5, q=0.8),
+            PeakFilter(cutoff_frequency_hz=2800, gain_db=2.0, q=0.8),
             # The TTS output is 24 kHz (12 kHz bandwidth); add air below that limit.
             HighShelfFilter(cutoff_frequency_hz=8000, gain_db=1.5),
-            # Tiny room, barely audible, glues breaths and speech together.
-            Reverb(room_size=0.08, damping=0.8, wet_level=0.02, dry_level=0.98),
+            # Tiny room, barely audible.
+            Reverb(room_size=0.08, damping=0.8, wet_level=0.01, dry_level=0.99),
         ])
     def _normalize_loudness(self, audio, sample_rate):
         """Normalizes integrated loudness to the audiobook target (about -19 LUFS)."""
@@ -933,15 +924,6 @@ class AudioPostProcessor:
             gain_db = self.TARGET_LUFS - _rms_db(audio)
         gain_db = max(-20.0, min(20.0, gain_db))
         return (audio * _db_to_gain(gain_db)).astype(np.float32)
-    def _add_room_tone(self, audio, sample_rate):
-        """
-        Mixes in very quiet low-passed noise. Real recordings never contain digital
-        silence, and perfectly silent gaps make synthetic speech sound artificial.
-        """
-        noise = np.random.randn(1, audio.shape[1]).astype(np.float32)
-        noise = Pedalboard([LowpassFilter(cutoff_frequency_hz=2500)])(noise, sample_rate)
-        noise = _normalize_rms(noise[0], self.ROOM_TONE_DB)
-        return (audio + noise[np.newaxis, :]).astype(np.float32)
     def process_audio(self, input_path, output_path):
         """
         Applies the mastering chain to the raw audio file and exports the final MP3.
@@ -954,7 +936,6 @@ class AudioPostProcessor:
             audio = audio.mean(axis=0, keepdims=True)
         processed_audio = self.pedalboard(audio, sample_rate)
         processed_audio = self._normalize_loudness(processed_audio, sample_rate)
-        processed_audio = self._add_room_tone(processed_audio, sample_rate)
         processed_audio = self.limiter(processed_audio, sample_rate)
         with AudioFile(
             str(output_path), 'w', sample_rate, processed_audio.shape[0],
