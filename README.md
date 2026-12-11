@@ -8,7 +8,7 @@ A text-to-speech audiobook generator that converts EPUB and Markdown files into 
 - Generates separate MP3 files for each chapter/section
 - Hybrid voice blending for natural-sounding narration (default female: af_heart/af_bella/af_sarah; male: am_michael/am_fenrir/am_puck)
 - Professional audio post-processing (EQ, compression, -19 LUFS loudness normalization, 192 kbps MP3)
-- Human-like delivery: sentence-level pacing, varied breaths, optional fillers, per-sentence voice variation
+- Human-like delivery: sentence-level pacing, optional fillers, per-sentence voice variation
 - Interactive chapter selection (EPUB)
 - Index-based chapter range selection (EPUB)
 - Extract-only mode for text extraction without audio generation
