@@ -1108,8 +1108,8 @@ def print_toc(filename):
 
 def parse_arguments():
     """Parses and validates command-line arguments for the audiobook generator."""
-    parser = argparse.ArgumentParser(description='Process EPUB files for text-to-speech with Audio Engineering')
-    parser.add_argument('filename', help='EPUB file to process')
+    parser = argparse.ArgumentParser(description='Convert EPUB and Markdown files to audiobooks with Kokoro text-to-speech')
+    parser.add_argument('filename', help='EPUB or Markdown file to process')
     parser.add_argument('--output-dir', default='output_audio', help='Output directory for generated files')
     parser.add_argument('--voice-type', choices=['male', 'female'], default='female', help='Voice gender for narration')
     parser.add_argument('--start-chapter', type=str, help='Starting chapter index')

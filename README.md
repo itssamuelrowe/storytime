@@ -47,6 +47,7 @@ python3.12 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 ```
+`pip` installs the default PyTorch build for your platform. For an NVIDIA GPU, install the matching CUDA build first by following [pytorch.org](https://pytorch.org/get-started/locally/). The Kokoro model weights download on the first run. Storytime runs on CPU without a GPU, but more slowly.
 
 ## Usage
 
@@ -227,6 +228,11 @@ The tool validates chapter indexes and reports errors for:
 - Invalid start chapter index (out of range)
 - Invalid end chapter index (out of range or less than start)
 
+## Limitations
+- Narration is English only (American English voices).
+- The output is synthetic speech and can mispronounce names, acronyms and unusual words.
+- Only convert books you have the right to use. DRM-protected EPUBs are not supported.
+
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details.
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for details. Kokoro-82M is Apache 2.0 licensed as well.
