@@ -1,0 +1,46 @@
+name: Deploy landing page
+
+# Publishes the static UI in web/ to GitHub Pages. There is no backend on Pages,
+# so the dashboard runs in its demo mode there.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'samples/voice_test.mp3'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/samples
+          cp -r web/. _site/
+          cp samples/voice_test.mp3 _site/samples/
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
