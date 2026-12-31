@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="web/img/logo.svg" alt="Storytime logo" width="96" height="96">
+</p>
+
 # Storytime
 
 A text-to-speech audiobook generator that converts EPUB and Markdown files into high-quality MP3 audiobooks with natural-sounding narration.
@@ -27,6 +31,44 @@ To generate the same sample yourself:
 python main.py samples/voice_test.md --output-dir sample_out
 ```
 
+## Web UI
+A browser UI sits on top of the same pipeline: a landing page and a dashboard. It needs no extra Python packages.
+### Start the server
+```bash
+python server.py                       # asks for the output directory
+python server.py --output-dir ~/books  # or pass it directly
+```
+| Option | Description |
+|--------|-------------|
+| `--output-dir` | Root directory for all generated audiobooks. If omitted, the server asks for it at startup (default: `output_audio`) |
+| `--host` | Address to bind (default: `127.0.0.1`) |
+| `--port` | Port to listen on (default: `8000`) |
+
+Open http://127.0.0.1:8000 for the landing page and http://127.0.0.1:8000/dashboard for the dashboard.
+### Dashboard
+1. **Upload** an `.epub` or `.md` file (up to 200 MB).
+2. **Choose chapters** with checkboxes or an index range, and click a chapter title to read its cleaned text.
+3. **Set the output** by naming a folder inside the output directory chosen at startup. Existing folders are reused.
+4. **Pick the model and voice**: the model, the female or male default blend or a custom blend, and the filler level. You can also skip chapters that already have an MP3 in the folder.
+5. **Generate**, then pause, resume or cancel. Progress shows per chapter, with elapsed time, a time estimate, a full-width activity log, and RAM, VRAM and disk use (VRAM needs `nvidia-smi`). Hover the "i" icons for short explanations.
+6. **Listen** to finished chapters in the Library, or download them.
+
+Notes:
+- Pause takes effect after the current sentence. Finished chapters are kept when you cancel.
+- Uploaded books are held in memory, so restarting the server means uploading again. Generated MP3s stay on disk.
+- One job runs at a time. The server only accepts requests addressed to `localhost`, `127.0.0.1` or `::1` when bound to the default host.
+- Fonts load from Google Fonts. Offline, the pages fall back to system fonts.
+### Project layout
+```
+main.py            Command-line tool and the audio pipeline classes
+server.py          Web server and JSON API (standard library only)
+web/
+├── index.html     Landing page
+├── dashboard.html Dashboard
+├── css/styles.css Styles (design tokens follow the ElevenLabs DESIGN.md)
+├── js/            common.js (nav, API helper), landing.js (motion), dashboard.js
+└── img/           logo.svg, favicon.svg
+```
 ## Features
 
 - Converts EPUB and Markdown files to MP3 audiobooks
