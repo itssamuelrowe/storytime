@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · Storytime</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@300;400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="/img/favicon.svg">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <header class="top-nav" id="nav">
+    <div class="container">
+      <a class="brand" href="/"><img class="brand-mark" src="/img/logo.svg" alt="" width="28" height="28">Storytime</a>
+      <button class="btn btn-outline btn-sm nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navMenu">Menu</button>
+      <div class="nav-menu" id="navMenu">
+        <nav class="nav-links" aria-label="Primary">
+          <a href="/dashboard" aria-current="page">Dashboard</a>
+          <a href="#library">Library</a>
+          <a href="/">Home</a>
+        </nav>
+        <span class="nav-spacer"></span>
+        <span class="badge" id="deviceBadge" title="Compute device">Model not loaded</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="dash">
+    <div class="container">
+      <div class="dash-head">
+        <div>
+          <div class="eyebrow">Dashboard</div>
+          <h1 class="display display-xl">Your audiobook workshop</h1>
+        </div>
+        <span class="path-chip" title="Output directory chosen at server start">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          <span id="outputRoot">…</span>
+        </span>
+      </div>
+
+      <div class="dash-grid">
+        <div class="stack">
+          <!-- 1. Book -->
+          <section class="card" aria-labelledby="h-book">
+            <div class="panel-head">
+              <div><div class="step-tag">Step 1</div><div class="title-row"><h2 class="display display-sm" id="h-book">Upload a book</h2><button type="button" class="info" data-tip="EPUB chapters come from the book's table of contents. Markdown files are split at # and ## headings." aria-label="About uploading"></button></div></div>
+            </div>
+            <div id="dropzone" class="dropzone">
+              <p class="title-sm">Drop an EPUB or Markdown file here</p>
+              <p class="caption muted">Up to 200 MB. Chapters come from the table of contents or from # and ## headings.</p>
+              <input type="file" id="fileInput" accept=".epub,.md" hidden>
+              <button class="btn btn-primary" id="chooseFile" type="button">Choose file</button>
+            </div>
+            <div id="bookLine" class="book-card" hidden>
+              <div class="book-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H19v15H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M4 20.5A1.5 1.5 0 0 1 5.5 19H19v2H5.5"/><path d="M9 8h6"/></svg>
+              </div>
+              <div class="book-info">
+                <div class="book-title" id="bookTitle"></div>
+                <div class="book-file" id="bookFile"></div>
+                <div class="chips" id="bookChips"></div>
+              </div>
+              <button class="btn btn-outline btn-sm" id="replaceBook" type="button">Replace</button>
+            </div>
+          </section>
+
+          <!-- 2. Chapters -->
+          <section class="card" id="chaptersCard" aria-labelledby="h-chapters" hidden>
+            <div class="panel-head">
+              <div><div class="step-tag">Step 2</div><div class="title-row"><h2 class="display display-sm" id="h-chapters">Choose chapters</h2><button type="button" class="info" data-tip="Tick the chapters to turn into audio. Click a chapter title to read its cleaned text first." aria-label="About choosing chapters"></button></div></div>
+            </div>
+            <div class="chapter-tools">
+              <div class="seg" role="group" aria-label="Quick select">
+                <button type="button" id="selAll">All</button>
+                <button type="button" id="selNone">None</button>
+              </div>
+              <div class="pop-wrap">
+                <button type="button" class="icon-btn" id="rangeBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="rangePop" aria-label="Select a range of chapters" data-tip="Select a range of chapters">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg>
+                </button>
+                <form class="popover" id="rangeForm" hidden role="dialog" aria-label="Select a range of chapters">
+                  <div class="pop-title">Select a range</div>
+                  <div class="pop-row">
+                    <label class="pop-field"><span>From</span><input class="input" id="rangeFrom" type="number" min="0" inputmode="numeric" placeholder="0"></label>
+                    <label class="pop-field"><span>To</span><input class="input" id="rangeTo" type="number" min="0" inputmode="numeric" placeholder="last"></label>
+                  </div>
+                  <p class="hint">Uses the chapter numbers in the list. Leave "To" empty to go to the end.</p>
+                  <button type="submit" class="btn btn-primary btn-sm" id="selRange">Select chapters</button>
+                </form>
+              </div>
+              <span class="count" id="selCount" aria-live="polite"></span>
+            </div>
+            <ul class="chapter-list" id="chapterList"></ul>
+            <div class="preview" id="preview" hidden>
+              <header>
+                <div class="title-sm" id="previewTitle"></div>
+                <button class="btn btn-text btn-sm" id="closePreview" type="button">Close</button>
+              </header>
+              <div class="text" id="previewText" tabindex="0"></div>
+            </div>
+          </section>
+
+          <!-- 3. Settings -->
+          <section class="card" id="settingsCard" aria-labelledby="h-settings" hidden>
+            <div class="panel-head">
+              <div><div class="step-tag">Step 3</div><div class="title-row"><h2 class="display display-sm" id="h-settings">Output and voice</h2><button type="button" class="info" data-tip="Where the audio is saved and how it sounds." aria-label="About output and voice"></button></div></div>
+            </div>
+            <div class="settings-grid">
+              <div class="field full">
+                <div class="label"><label for="folder">Folder name</label><button type="button" class="info" data-tip="Chapters are saved as MP3 files in this folder, inside the output directory you chose when the server started. An existing folder is reused." aria-label="About folder name"></button></div>
+                <div class="folder-prefix">
+                  <span class="pre" id="folderPrefix" aria-hidden="true"></span>
+                  <input class="input" id="folder" list="folderList" maxlength="64" placeholder="my-book" autocomplete="off" spellcheck="false">
+                </div>
+                <datalist id="folderList"></datalist>
+                <span class="hint" id="folderHint">Created inside the output directory. Existing folders are reused.</span>
+              </div>
+              <div class="field">
+                <span class="label"><span id="lbl-model">Model</span><button type="button" class="info" data-tip="The text-to-speech model that narrates your book." aria-label="About model"></button></span>
+                <div class="select" data-name="model" data-label="lbl-model"></div>
+              </div>
+              <div class="field">
+                <span class="label"><span id="lbl-voice">Voice</span><button type="button" class="info" data-tip="A blend mixes several voices into one narrator. Custom lets you pick the voices and how much of each." aria-label="About voice"></button></span>
+                <div class="select" data-name="voiceType" data-label="lbl-voice"></div>
+              </div>
+              <div class="field full" id="customVoiceField" hidden>
+                <div class="label"><label for="voices">Custom blend</label><button type="button" class="info" data-tip="Write voice:weight pairs separated by commas. Weights are optional and are rebalanced to add up to 100%." aria-label="About custom blend"></button></div>
+                <input class="input" id="voices" placeholder="af_heart:0.6,af_bella:0.4" spellcheck="false" autocomplete="off">
+                <span class="hint" id="voiceList"></span>
+              </div>
+              <div class="field">
+                <span class="label"><span id="lbl-fill">Spoken fillers</span><button type="button" class="info" data-tip="Adds sounds like um and hmm so the narration feels more conversational. Off reads the text exactly as written." aria-label="About spoken fillers"></button></span>
+                <div class="select" data-name="disfluency" data-label="lbl-fill"></div>
+              </div>
+              <div class="field" style="align-content:end">
+                <label class="check"><input type="checkbox" id="skipExisting" checked> Skip chapters already in the folder</label><button type="button" class="info" data-tip="Chapters that already have an MP3 with the same number in this folder are not generated again. Turn this off to redo them." aria-label="About skipping chapters"></button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Run / progress -->
+        <aside class="sticky stack" aria-label="Generation progress">
+          <section class="run-card">
+            <div class="panel-head" style="margin-bottom:8px">
+              <div class="title-row"><h2 class="display display-sm">Progress</h2><button type="button" class="info" data-tip="Progress counts pieces of text, so it keeps moving in long chapters. Pause takes effect after the current sentence. Cancel keeps chapters that are already finished." aria-label="About progress"></button></div>
+              <span class="badge" id="statusBadge"><span class="dot"></span><span id="statusText">Idle</span></span>
+            </div>
+            <div class="big-num" id="pct" aria-live="off">0%</div>
+            <div class="progress" id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Overall progress"><span></span></div>
+            <div class="caption muted" id="progressCaption">No job yet.</div>
+            <div class="run-stats">
+              <div><div class="k">Chapters</div><div class="v" id="statChapters">0 / 0</div></div>
+              <div><div class="k">Elapsed<button type="button" class="info" data-tip="Time spent generating. Paused time is not counted." aria-label="About elapsed time"></button></div><div class="v" id="statElapsed">0:00</div></div>
+              <div><div class="k">Remaining<button type="button" class="info" data-tip="Estimated from the speed so far. It gets more accurate as the job runs." aria-label="About remaining time"></button></div><div class="v" id="statEta">…</div></div>
+            </div>
+            <div class="controls">
+              <button class="btn btn-primary" id="btnStart" type="button" disabled>Generate</button>
+              <button class="btn btn-outline" id="btnPause" type="button" hidden>Pause</button>
+              <button class="btn btn-primary" id="btnResume" type="button" hidden>Resume</button>
+              <button class="btn btn-outline" id="btnCancel" type="button" hidden>Cancel</button>
+            </div>
+            <button class="activity-btn" id="activityBtn" type="button" aria-haspopup="dialog">
+              <span class="activity-top"><span class="activity-title">Activity</span><span class="count-pill" id="logCount">0</span></span>
+              <span class="activity-last" id="lastEvent">Nothing yet.</span>
+            </button>
+            <div class="alert" id="jobError" role="alert" hidden></div>
+            <div class="job-meta" id="jobMeta"></div>
+            <div class="sys-head"><span class="eyebrow">System</span><button type="button" class="info" data-tip="RAM is your computer memory. VRAM is your graphics card memory. If either fills up, generation slows down or fails." aria-label="About system usage"></button></div>
+            <div class="sys" id="sys" aria-label="System usage"></div>
+          </section>
+        </aside>
+      </div>
+
+      <!-- Library -->
+      <section class="card library" id="library" style="margin-top:24px" aria-labelledby="h-lib">
+        <div class="panel-head">
+          <div class="title-row"><h2 class="display display-sm" id="h-lib">Library</h2><button type="button" class="info" data-tip="Folders inside the output directory that contain MP3 files. Open one to play or download its chapters." aria-label="About library"></button></div>
+          <button class="btn btn-outline btn-sm" id="refreshLib" type="button">Refresh</button>
+        </div>
+        <div class="grid-2 lib-grid">
+          <div class="lib-col">
+            <div class="eyebrow" style="margin-bottom:12px">Folders</div>
+            <div id="folders"></div>
+          </div>
+          <div class="lib-col">
+            <div class="eyebrow" style="margin-bottom:12px" id="filesTitle">Chapters</div>
+            <div id="files"></div>
+            <div class="player" id="player" hidden>
+              <div class="now" id="nowPlaying"></div>
+              <audio id="audio" controls preload="none"></audio>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+  <dialog class="modal" id="activityModal" aria-labelledby="h-act">
+    <div class="modal-head">
+      <div class="title-row"><h2 class="display display-sm" id="h-act">Activity</h2><button type="button" class="info" data-tip="Recent events from the current job, newest at the bottom." aria-label="About activity"></button></div>
+      <button class="icon-btn" id="closeActivity" type="button" aria-label="Close activity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <ul class="log" id="log" role="log" aria-label="Activity log"></ul>
+  </dialog>
+  <script src="/js/common.js"></script>
+  <script src="/js/dashboard.js"></script>
+</body>
+</html>
