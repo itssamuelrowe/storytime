@@ -8,14 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@300;400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/svg+xml" href="/img/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
   <script>document.documentElement.classList.add('js')</script>
-  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <header class="top-nav" id="nav">
     <div class="container">
-      <a class="brand" href="/"><img class="brand-mark" src="/img/logo.svg" alt="" width="28" height="28">Storytime</a>
+      <a class="brand" href="index.html"><img class="brand-mark" src="img/logo.svg" alt="" width="28" height="28">Storytime</a>
       <button class="btn btn-outline btn-sm nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navMenu">Menu</button>
       <div class="nav-menu" id="navMenu">
         <nav class="nav-links" aria-label="Primary">
@@ -27,7 +27,7 @@
         </nav>
         <span class="nav-spacer"></span>
         <a class="btn btn-outline" href="https://github.com/itssamuelrowe/storytime" rel="noopener" target="_blank"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/></svg> Star on GitHub</a>
-        <a class="btn btn-primary" href="/dashboard">Open dashboard</a>
+        <a class="btn btn-primary" href="dashboard.html" data-hosted-label="Preview the dashboard">Open dashboard</a>
       </div>
     </div>
   </header>
@@ -43,14 +43,14 @@
         <h1 class="display display-mega enter" style="--d:100ms">Listen to your books<br>with your eyes closed.</h1>
         <p class="lede enter" style="--d:220ms">Drop in a book. Get an audiobook. Private, and right on your computer.</p>
         <div class="actions enter" style="--d:340ms">
-          <a class="btn btn-primary" href="/dashboard">Start a book</a>
+          <a class="btn btn-primary" href="dashboard.html">Start a book</a>
           <a class="btn btn-outline" href="#sample">Hear a sample</a>
         </div>
         <div class="card sample-card enter" id="sample" style="--d:480ms">
           <div class="eyebrow" style="margin-bottom:8px">Hear it</div>
           <p class="title-sm" style="margin-bottom:16px">A short sample</p>
           <div class="wave" id="heroWave" data-bars="56" aria-hidden="true"></div>
-          <audio id="sampleAudio" controls preload="none" src="/samples/voice_test.mp3">Your browser does not support audio playback.</audio>
+          <audio id="sampleAudio" controls preload="none" src="samples/voice_test.mp3">Your browser does not support audio playback.</audio>
         </div>
       </div>
     </section>
@@ -71,7 +71,7 @@
             <p>Bad reading angles. Too much time on screens. And I still wanted to read.</p>
             <p>So I built Storytime. A way to turn a book into something I can listen to with my eyes closed.</p>
             <p>I use it myself. I've finished a couple of books with it so far. If your eyes get tired too, I hope it helps you.</p>
-            <a class="story-link" href="/dashboard">Try it with a book of your own <span aria-hidden="true">→</span></a>
+            <a class="story-link" href="#get-started">Try it with a book of your own <span aria-hidden="true">→</span></a>
           </div>
         </div>
       </div>
@@ -187,12 +187,15 @@
 
     <section class="section">
       <div class="container">
-        <div class="band-dark reveal">
+        <div class="band-dark reveal" id="get-started">
           <div class="eyebrow" style="color:var(--on-dark-soft)">Get started</div>
-          <h3 class="display display-md" style="color:#fff;margin-top:8px">One command. Then your browser.</h3>
-<pre class="code">python3.12 -m venv venv &amp;&amp; source venv/bin/activate
+          <h3 class="display display-md" style="color:#fff;margin-top:8px">Runs on your computer. Four commands.</h3>
+          <p class="demo-note" hidden>You are on the hosted site, so the dashboard here is a preview with no backend. Run these commands to make real audiobooks.</p>
+<pre class="code">git clone https://github.com/itssamuelrowe/storytime.git &amp;&amp; cd storytime
+python3.12 -m venv venv &amp;&amp; source venv/bin/activate
 pip install -r requirements.txt
 python server.py --output-dir ~/audiobooks</pre>
+          <p class="caption" style="margin-top:12px;color:var(--on-dark-soft)">Then open http://127.0.0.1:8000/dashboard.</p>
         </div>
       </div>
     </section>
@@ -214,23 +217,23 @@ python server.py --output-dir ~/audiobooks</pre>
     <section class="cta-band">
       <div class="container reveal">
         <h2 class="display display-lg">Pick a book. Give your eyes a rest.</h2>
-        <a class="btn btn-primary" href="/dashboard">Open dashboard</a>
+        <a class="btn btn-primary" href="dashboard.html" data-hosted-label="Preview the dashboard">Open dashboard</a>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="container">
-      <div><a class="brand" href="/" style="font-size:20px"><img class="brand-mark" src="/img/logo.svg" alt="" width="28" height="28">Storytime</a></div>
+      <div><a class="brand" href="index.html" style="font-size:20px"><img class="brand-mark" src="img/logo.svg" alt="" width="28" height="28">Storytime</a></div>
       <div>
         <a href="https://github.com/itssamuelrowe/storytime" rel="noopener">GitHub</a>
         <a href="https://huggingface.co/hexgrad/Kokoro-82M" rel="noopener">Kokoro-82M</a>
-        <a href="/dashboard">Dashboard</a>
+        <a href="dashboard.html">Dashboard</a>
         <span class="muted">Apache License 2.0</span>
       </div>
     </div>
   </footer>
-  <script src="/js/common.js"></script>
-  <script src="/js/landing.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/landing.js"></script>
 </body>
 </html>

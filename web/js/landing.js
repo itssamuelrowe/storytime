@@ -1,5 +1,12 @@
 // Landing page motion: scroll reveals, animated waveforms, bars that fill in.
 (function () {
+  // On the hosted site (not served by server.py) the dashboard is only a preview.
+  const local = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+  if (!local) {
+    document.querySelectorAll('[data-hosted-label]').forEach((el) => { el.textContent = el.dataset.hostedLabel; });
+    document.querySelectorAll('.demo-note').forEach((el) => { el.hidden = false; });
+  }
+
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Waveforms: bars with staggered heights and delays (CSS does the movement).
