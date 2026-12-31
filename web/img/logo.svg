@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Storytime logo">
+  <title>Storytime</title>
+  <g fill="#292524">
+    <rect x="18" y="52" width="12" height="32" rx="6"/>
+    <rect x="37" y="34" width="12" height="68" rx="6"/>
+    <rect x="58" y="14" width="12" height="88" rx="6"/>
+    <rect x="79" y="34" width="12" height="68" rx="6"/>
+    <rect x="98" y="52" width="12" height="32" rx="6"/>
+  </g>
+  <path d="M12 118c17-9 33-9 52 0 19-9 35-9 52 0" fill="none" stroke="#292524" stroke-width="7" stroke-linecap="round"/>
+</svg>
