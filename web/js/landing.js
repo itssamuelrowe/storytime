@@ -30,6 +30,21 @@
     ['pause', 'ended'].forEach((t) => audio.addEventListener(t, () => heroWave.classList.remove('playing')));
   }
 
+  // Hero glow: pause when scrolled away, and drift slightly toward the pointer.
+  const hero = document.querySelector('.hero');
+  if (hero && !reduce && 'IntersectionObserver' in window) {
+    new IntersectionObserver(([e]) => hero.classList.toggle('offscreen', !e.isIntersecting)).observe(hero);
+    {
+      hero.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse') return; // no parallax on touch
+        const r = hero.getBoundingClientRect();
+        hero.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5) * 40 + 'px');
+        hero.style.setProperty('--py', ((e.clientY - r.top) / r.height - 0.5) * 30 + 'px');
+      });
+      hero.addEventListener('pointerleave', () => { hero.style.setProperty('--px', '0px'); hero.style.setProperty('--py', '0px'); });
+    }
+  }
+
   // Reveal on scroll.
   const items = document.querySelectorAll('.reveal');
   if (reduce || !('IntersectionObserver' in window)) {
