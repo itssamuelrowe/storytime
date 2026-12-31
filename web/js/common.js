@@ -85,5 +85,21 @@
   window.addEventListener('scroll', hideTip, { passive: true });
   window.addEventListener('resize', hideTip);
 
+  // Copy buttons next to code blocks (setup steps on both pages).
+  document.querySelectorAll('.code-block .copy').forEach((btn) => btn.addEventListener('click', async () => {
+    const pre = btn.parentElement.querySelector('pre');
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      btn.textContent = 'Copied';
+    } catch (_) {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      btn.textContent = 'Press Ctrl+C';
+    }
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+  }));
+
   window.Storytime = { api, toast };
 })();

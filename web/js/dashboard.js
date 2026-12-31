@@ -187,19 +187,6 @@
     loadFolders();
     renderJob();
     $('statusText').textContent = 'Demo';
-    document.querySelectorAll('.copy').forEach((btn) => btn.addEventListener('click', async () => {
-      const text = btn.parentElement.querySelector('pre').textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        btn.textContent = 'Copied';
-      } catch (_) {
-        const range = document.createRange();
-        range.selectNodeContents(btn.parentElement.querySelector('pre'));
-        getSelection().removeAllRanges(); getSelection().addRange(range);
-        btn.textContent = 'Press Ctrl+C';
-      }
-      setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
-    }));
   }
 
   // ---------- Init ----------

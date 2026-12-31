@@ -187,15 +187,38 @@
 
     <section class="section">
       <div class="container">
-        <div class="band-dark reveal" id="get-started">
-          <div class="eyebrow" style="color:var(--on-dark-soft)">Get started</div>
-          <h3 class="display display-md" style="color:#fff;margin-top:8px">Runs on your computer. Four commands.</h3>
-          <p class="demo-note" hidden>You are on the hosted site, so the dashboard here is a preview with no backend. Run these commands to make real audiobooks.</p>
-<pre class="code">git clone https://github.com/itssamuelrowe/storytime.git &amp;&amp; cd storytime
-python3.12 -m venv venv &amp;&amp; source venv/bin/activate
-pip install -r requirements.txt
-python server.py --output-dir ~/audiobooks</pre>
-          <p class="caption" style="margin-top:12px;color:var(--on-dark-soft)">Then open http://127.0.0.1:8000/dashboard.</p>
+        <div class="orb-card demo-banner reveal" id="get-started">
+          <div class="demo-head">
+            <span class="badge">Get started</span>
+            <h2 class="display display-md">Set it up in four steps.</h2>
+            <p>Storytime runs on your own computer, so your books stay private. It takes a few minutes.</p>
+            <p class="demo-note" hidden>You are on the hosted site, so the dashboard here is only a preview with no backend. Follow these steps to make real audiobooks.</p>
+          </div>
+          <ol class="setup-steps">
+            <li>
+              <div class="step-title">Get the code</div>
+              <div class="code-block"><pre class="code">git clone https://github.com/itssamuelrowe/storytime.git
+cd storytime</pre><button class="copy" type="button">Copy</button></div>
+            </li>
+            <li>
+              <div class="step-title">Install it</div>
+              <p class="caption">Needs Python 3.10 to 3.12.</p>
+              <div class="code-block"><pre class="code">python3.12 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt</pre><button class="copy" type="button">Copy</button></div>
+            </li>
+            <li>
+              <div class="step-title">Start the server</div>
+              <p class="caption">Pick where your audiobooks are saved. The voice model downloads on first use.</p>
+              <div class="code-block"><pre class="code">python server.py --output-dir ~/audiobooks</pre><button class="copy" type="button">Copy</button></div>
+            </li>
+            <li>
+              <div class="step-title">Open the real dashboard</div>
+              <p class="caption">Then upload a book, choose chapters and press Generate.</p>
+              <div class="code-block"><pre class="code">http://127.0.0.1:8000/dashboard</pre><button class="copy" type="button">Copy</button></div>
+            </li>
+          </ol>
+          <p class="demo-foot">Stuck? Read the <a href="https://github.com/itssamuelrowe/storytime#web-ui" rel="noopener" target="_blank">full instructions on GitHub</a>.</p>
         </div>
       </div>
     </section>

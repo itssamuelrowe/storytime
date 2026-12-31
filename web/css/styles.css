@@ -502,6 +502,8 @@ dialog.modal .log .placeholder { display: block; color: #78716c; }
 @keyframes flash { 0%, 60% { box-shadow: 0 0 0 3px var(--ink); } 100% { box-shadow: 0 0 0 3px transparent; } }
 .dz-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
 .dropzone .dz-actions .btn { margin-top: 0; }
-.demo-note { margin-top: 12px; padding: 10px 14px; border-radius: var(--r-md); background: var(--surface-dark-elevated); color: #fff; font-size: 14px; letter-spacing: 0; max-width: 640px; }
+.demo-note { padding: 10px 14px; border-radius: var(--r-md); background: var(--surface-strong); color: var(--ink); font-size: 14px; letter-spacing: 0; max-width: 640px; }
 .is-demo #deviceBadge { background: var(--ink); color: #fff; }
 @media (max-width: 899px) { .setup-steps { grid-template-columns: 1fr; } .demo-banner { padding: 24px 18px; } }
+
+#get-started { margin-bottom: 0; }
