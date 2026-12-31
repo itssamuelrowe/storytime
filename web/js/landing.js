@@ -1,0 +1,38 @@
+// Landing page motion: scroll reveals, animated waveforms, bars that fill in.
+(function () {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Waveforms: bars with staggered heights and delays (CSS does the movement).
+  document.querySelectorAll('.wave').forEach((wave) => {
+    const n = Number(wave.dataset.bars) || 40;
+    for (let i = 0; i < n; i++) {
+      const bar = document.createElement('span');
+      const shape = 0.25 + 0.75 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.21));
+      bar.style.setProperty('--h', (shape * 100).toFixed(0) + '%');
+      bar.style.setProperty('--delay', ((i * 83) % 1200) + 'ms');
+      bar.style.setProperty('--dur', 900 + ((i * 137) % 700) + 'ms');
+      wave.append(bar);
+    }
+  });
+
+  // The sample waveform only dances while the audio plays.
+  const audio = document.getElementById('sampleAudio');
+  const heroWave = document.getElementById('heroWave');
+  if (audio && heroWave) {
+    audio.addEventListener('play', () => heroWave.classList.add('playing'));
+    ['pause', 'ended'].forEach((t) => audio.addEventListener(t, () => heroWave.classList.remove('playing')));
+  }
+
+  // Reveal on scroll.
+  const items = document.querySelectorAll('.reveal');
+  if (reduce || !('IntersectionObserver' in window)) {
+    items.forEach((el) => el.classList.add('in'));
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    }
+  }, { threshold: 0.15, rootMargin: '0px 0px -40px 0px' });
+  items.forEach((el) => io.observe(el));
+})();

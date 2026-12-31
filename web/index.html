@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Storytime: turn books into audiobooks</title>
+  <meta name="description" content="Storytime converts EPUB and Markdown files into chapter-by-chapter MP3 audiobooks with the Kokoro text-to-speech model, running on your own machine.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@300;400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="/img/favicon.svg">
+  <script>document.documentElement.classList.add('js')</script>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <header class="top-nav" id="nav">
+    <div class="container">
+      <a class="brand" href="/"><img class="brand-mark" src="/img/logo.svg" alt="" width="28" height="28">Storytime</a>
+      <button class="btn btn-outline btn-sm nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navMenu">Menu</button>
+      <div class="nav-menu" id="navMenu">
+        <nav class="nav-links" aria-label="Primary">
+          <a href="#story">Story</a>
+          <a href="#how">How it works</a>
+          <a href="#narration">Narration</a>
+          <a href="#mastering">Sound</a>
+          <a href="#sample">Sample</a>
+        </nav>
+        <span class="nav-spacer"></span>
+        <a class="btn btn-outline" href="https://github.com/itssamuelrowe/storytime" rel="noopener" target="_blank"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/></svg> Star on GitHub</a>
+        <a class="btn btn-primary" href="/dashboard">Open dashboard</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="orb mint" style="width:420px;height:420px;left:-80px;top:20px" aria-hidden="true"></div>
+      <div class="orb peach" style="width:380px;height:380px;right:-60px;top:-40px" aria-hidden="true"></div>
+      <div class="orb lavender" style="width:460px;height:460px;left:30%;bottom:-220px" aria-hidden="true"></div>
+      <div class="orb sky" style="width:300px;height:300px;right:18%;bottom:40px" aria-hidden="true"></div>
+      <div class="container">
+        <span class="badge enter" style="--d:0ms">Books to audiobooks</span>
+        <h1 class="display display-mega enter" style="--d:100ms">Listen to your books<br>with your eyes closed.</h1>
+        <p class="lede enter" style="--d:220ms">Drop in a book. Get an audiobook. Private, and right on your computer.</p>
+        <div class="actions enter" style="--d:340ms">
+          <a class="btn btn-primary" href="/dashboard">Start a book</a>
+          <a class="btn btn-outline" href="#sample">Hear a sample</a>
+        </div>
+        <div class="card sample-card enter" id="sample" style="--d:480ms">
+          <div class="eyebrow" style="margin-bottom:8px">Hear it</div>
+          <p class="title-sm" style="margin-bottom:16px">A short sample</p>
+          <div class="wave" id="heroWave" data-bars="56" aria-hidden="true"></div>
+          <audio id="sampleAudio" controls preload="none" src="/samples/voice_test.mp3">Your browser does not support audio playback.</audio>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="story" style="padding-bottom:0">
+      <div class="container">
+        <div class="orb-card story reveal">
+          <div class="story-head">
+            <svg class="eye" viewBox="0 0 80 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <g class="eye-open"><path d="M6 24c9-14 19-20 34-20s25 6 34 20c-9 14-19 20-34 20S15 38 6 24z"/><circle cx="40" cy="24" r="9" fill="currentColor" stroke="none"/></g>
+              <g class="eye-closed"><path d="M6 22c9 12 19 18 34 18s25-6 34-18"/><path d="M18 33l-5 7M32 38l-2 8M48 38l2 8M62 33l5 7"/></g>
+            </svg>
+            <div class="eyebrow">Why I built this</div>
+            <h2 class="display display-xl">I just wanted to rest my eyes.</h2>
+          </div>
+          <div class="story-text">
+            <p class="lead">For years I've dealt with severe eye strain.</p>
+            <p>Bad reading angles. Too much time on screens. And I still wanted to read.</p>
+            <p>So I built Storytime. A way to turn a book into something I can listen to with my eyes closed.</p>
+            <p>I use it myself. I've finished a couple of books with it so far. If your eyes get tired too, I hope it helps you.</p>
+            <a class="story-link" href="/dashboard">Try it with a book of your own <span aria-hidden="true">→</span></a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="how">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="eyebrow">How it works</div>
+          <h2 class="display display-xl">Three steps. That's all.</h2>
+        </div>
+        <div class="grid-3">
+          <article class="card step hover reveal" style="--d:0ms">
+            <div class="step-num">01</div>
+            <h3 class="title-md">Drop in a book.</h3>
+            <p class="body-sm">Any EPUB. Choose the chapters you want.</p>
+          </article>
+          <article class="card step hover reveal" style="--d:120ms">
+            <div class="step-num">02</div>
+            <h3 class="title-md">Choose a voice.</h3>
+            <p class="body-sm">Pick who reads to you. Name a folder.</p>
+          </article>
+          <article class="card step hover reveal" style="--d:240ms">
+            <div class="step-num">03</div>
+            <h3 class="title-md">Press generate.</h3>
+            <p class="body-sm">Pause any time. Listen as each chapter finishes.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <div class="eyebrow">Why Storytime</div>
+          <h2 class="display display-xl">Made for listening.</h2>
+          <p>It began with tired eyes. Everything else followed.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card feature-card hover reveal" style="--d:0ms">
+            <div class="icon-plate" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 13h6"/></svg></div>
+            <h3 class="title-md">One audio file per chapter</h3>
+            <p class="body-sm">Easy to find. Easy to play anywhere.</p>
+          </article>
+          <article class="card feature-card hover reveal" style="--d:100ms">
+            <div class="icon-plate" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h6"/></svg></div>
+            <h3 class="title-md">Clean from the start</h3>
+            <p class="body-sm">Pictures and clutter stay out of your ears.</p>
+          </article>
+          <article class="card feature-card hover reveal" style="--d:200ms">
+            <div class="icon-plate" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+            <h3 class="title-md">Private</h3>
+            <p class="body-sm">It runs on your computer. Your books stay yours.</p>
+          </article>
+          <article class="card feature-card hover reveal" style="--d:0ms">
+            <div class="icon-plate" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div>
+            <h3 class="title-md">Pause and resume</h3>
+            <p class="body-sm">Stop in the middle of a chapter. Pick up later.</p>
+          </article>
+          <article class="card feature-card hover reveal" style="--d:100ms">
+            <div class="icon-plate" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="9" cy="6" r="2" fill="#fff"/><circle cx="15" cy="12" r="2" fill="#fff"/><circle cx="8" cy="18" r="2" fill="#fff"/></svg></div>
+            <h3 class="title-md">A voice that's yours</h3>
+            <p class="body-sm">Mix voices to make your own narrator.</p>
+          </article>
+          <article class="card feature-card hover reveal" style="--d:200ms">
+            <div class="icon-plate" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2-6 4 12 3-9 2 3h4"/></svg></div>
+            <h3 class="title-md">Always the same volume</h3>
+            <p class="body-sm">No reaching for the volume knob.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="narration">
+      <div class="container">
+        <div class="grid-2 split">
+          <div class="reveal">
+            <div class="eyebrow" style="margin-bottom:12px">Narration</div>
+            <h2 class="display display-xl">Not one voice.<br>A blend.</h2>
+            <p style="margin-top:16px;font-size:18px">Storytime mixes several voices into one narrator, and shifts them a little with every sentence. It sounds alive.</p>
+            <p style="margin-top:12px;font-size:18px">It even pauses where a person would.</p>
+          </div>
+          <div class="orb-card reveal" style="--d:150ms">
+            <div class="eyebrow" style="margin-bottom:8px">Your narrator</div>
+            <div class="voice-row"><span class="voice-icon">H</span><div style="flex:1"><div class="name">Heart</div><div class="weight-bar"><span style="--w:50%"></span></div></div><span class="weight">50%</span></div>
+            <div class="voice-row"><span class="voice-icon">B</span><div style="flex:1"><div class="name">Bella</div><div class="weight-bar"><span style="--w:30%"></span></div></div><span class="weight">30%</span></div>
+            <div class="voice-row"><span class="voice-icon">S</span><div style="flex:1"><div class="name">Sarah</div><div class="weight-bar"><span style="--w:20%"></span></div></div><span class="weight">20%</span></div>
+            <p class="caption muted" style="margin-top:16px">Prefer a male voice? One click in the dashboard.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="mastering">
+      <div class="container">
+        <div class="grid-2 split">
+          <div class="reveal">
+            <div class="eyebrow" style="margin-bottom:12px">Sound</div>
+            <h2 class="display display-xl">Sounds like a recording.<br>Not a robot.</h2>
+            <p style="margin-top:16px;font-size:18px">Every chapter is polished before you hear it. Warm, clear, and the same volume from start to finish.</p>
+          </div>
+          <div class="card sound-card reveal" style="--d:150ms">
+            <div class="wave big" id="bigWave" data-bars="40" aria-hidden="true"></div>
+            <ul class="checks">
+              <li><span class="tick" aria-hidden="true"></span>Warm and clear</li>
+              <li><span class="tick" aria-hidden="true"></span>Even volume, chapter after chapter</li>
+              <li><span class="tick" aria-hidden="true"></span>Ready for any player</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="band-dark reveal">
+          <div class="eyebrow" style="color:var(--on-dark-soft)">Get started</div>
+          <h3 class="display display-md" style="color:#fff;margin-top:8px">One command. Then your browser.</h3>
+<pre class="code">python3.12 -m venv venv &amp;&amp; source venv/bin/activate
+pip install -r requirements.txt
+python server.py --output-dir ~/audiobooks</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="section alt" id="open-source">
+      <div class="container">
+        <div class="orb-card center-card reveal">
+          <div class="eyebrow" style="margin-bottom:12px">Open source</div>
+          <h2 class="display display-lg">Free, and open on GitHub.</h2>
+          <p style="max-width:480px;margin:16px auto 0">If Storytime helps you rest your eyes, give it a star. It helps other people find it.</p>
+          <div class="actions" style="display:flex;gap:12px;justify-content:center;margin-top:32px;flex-wrap:wrap">
+            <a class="btn btn-primary" href="https://github.com/itssamuelrowe/storytime" rel="noopener" target="_blank"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z"/></svg> Star on GitHub</a>
+            <a class="btn btn-outline" href="https://github.com/itssamuelrowe/storytime/issues" rel="noopener" target="_blank">Report an issue</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="container reveal">
+        <h2 class="display display-lg">Pick a book. Give your eyes a rest.</h2>
+        <a class="btn btn-primary" href="/dashboard">Open dashboard</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div><a class="brand" href="/" style="font-size:20px"><img class="brand-mark" src="/img/logo.svg" alt="" width="28" height="28">Storytime</a></div>
+      <div>
+        <a href="https://github.com/itssamuelrowe/storytime" rel="noopener">GitHub</a>
+        <a href="https://huggingface.co/hexgrad/Kokoro-82M" rel="noopener">Kokoro-82M</a>
+        <a href="/dashboard">Dashboard</a>
+        <span class="muted">Apache License 2.0</span>
+      </div>
+    </div>
+  </footer>
+  <script src="/js/common.js"></script>
+  <script src="/js/landing.js"></script>
+</body>
+</html>
