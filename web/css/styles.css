@@ -482,3 +482,26 @@ dialog.modal::backdrop { background: rgba(12, 10, 9, .45); backdrop-filter: blur
 dialog.modal .log { margin: 0 24px 24px; height: min(60vh, 560px); max-height: none; padding: 16px 18px; font-size: 13px; line-height: 1.7; border-radius: var(--r-lg); }
 dialog.modal .log li { grid-template-columns: 74px 1fr; gap: 12px; }
 dialog.modal .log .placeholder { display: block; color: #78716c; }
+
+/* ---------- Demo mode (no backend) ---------- */
+.demo-banner { margin-bottom: 24px; padding: 32px; text-align: left; }
+.demo-head { display: grid; gap: 12px; max-width: 720px; margin-bottom: 24px; justify-items: start; }
+.demo-head p { font-size: 16px; }
+.setup-steps { list-style: none; counter-reset: setup; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.setup-steps li { counter-increment: setup; position: relative; background: var(--surface-card); border: 1px solid var(--hairline); border-radius: var(--r-xl); padding: 20px 20px 20px 64px; min-width: 0; }
+.setup-steps li::before { content: counter(setup); position: absolute; left: 20px; top: 20px; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font: 600 13px/1 var(--font-body); letter-spacing: 0; }
+.step-title { font: 500 16px/1.4 var(--font-body); color: var(--ink); letter-spacing: 0; }
+.setup-steps .caption { color: var(--muted); margin-top: 2px; }
+.code-block { margin-top: 12px; background: var(--surface-dark-elevated); border-radius: var(--r-lg); padding: 14px 14px 10px; }
+.code-block pre.code { margin: 0; padding: 0; background: transparent; font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible; }
+.code-block .copy { display: block; margin: 10px 0 0 auto; height: 28px; padding: 0 12px; border: 1px solid #44403c; border-radius: var(--r-pill); background: transparent; color: #e7e5e4; font: 500 12px/1 var(--font-body); letter-spacing: 0; cursor: pointer; transition: background-color .15s; }
+.code-block .copy:hover { background: #292524; }
+.demo-foot { margin-top: 20px; font-size: 15px; }
+.demo-foot a { color: var(--ink); text-underline-offset: 3px; }
+.demo-banner.flash { animation: flash 1.2s ease; }
+@keyframes flash { 0%, 60% { box-shadow: 0 0 0 3px var(--ink); } 100% { box-shadow: 0 0 0 3px transparent; } }
+.dz-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.dropzone .dz-actions .btn { margin-top: 0; }
+.demo-note { margin-top: 12px; padding: 10px 14px; border-radius: var(--r-md); background: var(--surface-dark-elevated); color: #fff; font-size: 14px; letter-spacing: 0; max-width: 640px; }
+.is-demo #deviceBadge { background: var(--ink); color: #fff; }
+@media (max-width: 899px) { .setup-steps { grid-template-columns: 1fr; } .demo-banner { padding: 24px 18px; } }

@@ -7,19 +7,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@300;400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/svg+xml" href="/img/favicon.svg">
-  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
+  <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <header class="top-nav" id="nav">
     <div class="container">
-      <a class="brand" href="/"><img class="brand-mark" src="/img/logo.svg" alt="" width="28" height="28">Storytime</a>
+      <a class="brand" href="index.html"><img class="brand-mark" src="img/logo.svg" alt="" width="28" height="28">Storytime</a>
       <button class="btn btn-outline btn-sm nav-toggle" id="navToggle" aria-expanded="false" aria-controls="navMenu">Menu</button>
       <div class="nav-menu" id="navMenu">
         <nav class="nav-links" aria-label="Primary">
-          <a href="/dashboard" aria-current="page">Dashboard</a>
+          <a href="dashboard.html" aria-current="page">Dashboard</a>
           <a href="#library">Library</a>
-          <a href="/">Home</a>
+          <a href="index.html">Home</a>
         </nav>
         <span class="nav-spacer"></span>
         <span class="badge" id="deviceBadge" title="Compute device">Model not loaded</span>
@@ -34,11 +34,44 @@
           <div class="eyebrow">Dashboard</div>
           <h1 class="display display-xl">Your audiobook workshop</h1>
         </div>
-        <span class="path-chip" title="Output directory chosen at server start">
+        <span class="path-chip" id="pathChip" title="Output directory chosen at server start">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
           <span id="outputRoot">…</span>
         </span>
       </div>
+
+      <section class="orb-card demo-banner" id="demoBanner" hidden aria-labelledby="h-demo">
+        <div class="demo-head">
+          <span class="badge">Demo</span>
+          <h2 class="display display-md" id="h-demo">This is a preview. There is no backend here.</h2>
+          <p>This site is static, so nothing on this page can read a book or make audio. You can look around with a sample book. To make real audiobooks, run Storytime on your own computer. It takes four steps.</p>
+        </div>
+        <ol class="setup-steps">
+          <li>
+            <div class="step-title">Get the code</div>
+            <div class="code-block"><pre class="code">git clone https://github.com/itssamuelrowe/storytime.git
+cd storytime</pre><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li>
+            <div class="step-title">Install it</div>
+            <p class="caption">Needs Python 3.10 to 3.12.</p>
+            <div class="code-block"><pre class="code">python3.12 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt</pre><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li>
+            <div class="step-title">Start the server</div>
+            <p class="caption">Pick where your audiobooks are saved. The voice model downloads on first use.</p>
+            <div class="code-block"><pre class="code">python server.py --output-dir ~/audiobooks</pre><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li>
+            <div class="step-title">Open the real dashboard</div>
+            <p class="caption">Then upload a book, choose chapters and press Generate.</p>
+            <div class="code-block"><pre class="code">http://127.0.0.1:8000/dashboard</pre><button class="copy" type="button">Copy</button></div>
+          </li>
+        </ol>
+        <p class="demo-foot">Stuck? Read the <a href="https://github.com/itssamuelrowe/storytime#web-ui" rel="noopener" target="_blank">full instructions on GitHub</a>.</p>
+      </section>
 
       <div class="dash-grid">
         <div class="stack">
@@ -51,7 +84,10 @@
               <p class="title-sm">Drop an EPUB or Markdown file here</p>
               <p class="caption muted">Up to 200 MB. Chapters come from the table of contents or from # and ## headings.</p>
               <input type="file" id="fileInput" accept=".epub,.md" hidden>
-              <button class="btn btn-primary" id="chooseFile" type="button">Choose file</button>
+              <div class="dz-actions">
+                <button class="btn btn-primary" id="chooseFile" type="button">Choose file</button>
+                <button class="btn btn-outline" id="demoBook" type="button" hidden>Try a sample book</button>
+              </div>
             </div>
             <div id="bookLine" class="book-card" hidden>
               <div class="book-icon" aria-hidden="true">
@@ -206,7 +242,7 @@
     </div>
     <ul class="log" id="log" role="log" aria-label="Activity log"></ul>
   </dialog>
-  <script src="/js/common.js"></script>
-  <script src="/js/dashboard.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/dashboard.js"></script>
 </body>
 </html>

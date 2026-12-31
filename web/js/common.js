@@ -16,7 +16,7 @@
   }
 
   async function api(path, options = {}) {
-    const res = await fetch('/api/' + path, options);
+    const res = await fetch('api/' + path, options);
     let data = null;
     try { data = await res.json(); } catch (_) { /* non-JSON error body */ }
     if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);

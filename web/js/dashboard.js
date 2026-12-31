@@ -138,15 +138,72 @@
   };
   const jobActive = () => state.job && ACTIVE.includes(state.job.status);
 
+  // ---------- Demo mode (no backend, e.g. GitHub Pages) ----------
+  const DEMO_BOOK = {
+    id: 'demo', title: 'The Little Lamp (sample book)', filename: 'sample-book.epub',
+    texts: [
+      ['The Lamp on the Hill', 'At the top of a quiet hill stood a little lamp. Every evening, when the sky turned the colour of peaches, it flickered awake and looked out over the sleeping town.\n\nNobody remembered who had put it there. Everyone was glad that it was.'],
+      ['The Traveller', 'One night a traveller climbed the hill. She was tired, and her boots were wet from the long road. The lamp gave off a warm yellow glow, and she sat beneath it to rest.\n\n"Thank you," she said softly. The lamp did not answer, but it burned a little brighter.'],
+      ['A Story for the Road', 'The traveller opened her bag and took out a small book. She began to read aloud, and the words drifted down the hill like leaves on a stream.\n\nThe lamp listened to every one.'],
+      ['Morning', 'When the sun came up, the lamp grew pale and the traveller stood to go. She tucked the book away and smiled at the hill, the town and the little lamp.\n\n"I will come back," she said.'],
+      ['The Lamp Waits', 'The lamp waited through winter and spring. Each evening it woke, and each evening it looked down the road.\n\nAnd one evening, far away, a small light began to climb the hill.'],
+    ],
+  };
+  DEMO_BOOK.chapters = DEMO_BOOK.texts.map(([title, text], index) => {
+    const words = text.split(/\s+/).length;
+    return { index, title, text, words, minutes: Math.max(1, Math.round(words / 150)), chunks: 1 };
+  });
+  const DEMO_CONFIG = {
+    output_root: 'demo (no output directory)',
+    models: [{ id: 'kokoro-82m', label: 'Kokoro 82M', detail: 'Natural, fast narration. Runs on a GPU or CPU.' }],
+    voices: ['af_alloy', 'af_aoede', 'af_bella', 'af_heart', 'af_jessica', 'af_kore', 'af_nicole', 'af_nova', 'af_river', 'af_sarah', 'af_sky', 'am_adam', 'am_echo', 'am_eric', 'am_fenrir', 'am_liam', 'am_michael', 'am_onyx', 'am_puck', 'am_santa'],
+    disfluency: ['off', 'light', 'medium', 'heavy'],
+  };
+
+  // Tell the visitor why nothing happens, and point to the setup steps.
+  function demoNotice() {
+    toast('This is a preview with no backend. Follow the setup steps at the top to make real audio.', true);
+    const banner = $('demoBanner');
+    banner.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    banner.classList.remove('flash');
+    void banner.offsetWidth; // restart the animation
+    banner.classList.add('flash');
+  }
+
+  function enterDemo() {
+    state.demo = true;
+    document.body.classList.add('is-demo');
+    $('demoBanner').hidden = false;
+    $('deviceBadge').textContent = 'Demo mode';
+    $('deviceBadge').title = 'This page has no backend';
+    $('pathChip').title = 'There is no output directory in demo mode';
+    $('demoBook').hidden = false;
+    $('chooseFile').textContent = 'Choose file';
+    document.querySelector('.sys-head').hidden = true;
+    $('sys').hidden = true;
+    state.folders = [];
+    setupForm(DEMO_CONFIG);
+    $('folderPrefix').textContent = '~/audiobooks/';
+    loadFolders();
+    renderJob();
+    $('statusText').textContent = 'Demo';
+    document.querySelectorAll('.copy').forEach((btn) => btn.addEventListener('click', async () => {
+      const text = btn.parentElement.querySelector('pre').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied';
+      } catch (_) {
+        const range = document.createRange();
+        range.selectNodeContents(btn.parentElement.querySelector('pre'));
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+        btn.textContent = 'Press Ctrl+C';
+      }
+      setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+    }));
+  }
+
   // ---------- Init ----------
-  async function init() {
-    try {
-      state.config = await api('config');
-    } catch (e) {
-      toast('Cannot reach the Storytime server: ' + e.message, true);
-      return;
-    }
-    const c = state.config;
+  function setupForm(c) {
     $('outputRoot').textContent = c.output_root;
     const root = c.output_root.replace(/\/$/, '') + '/';
     $('folderPrefix').textContent = root.length > 28 ? '…' + root.slice(-27) : root;
@@ -155,10 +212,25 @@
     createSelect(sel('model'), 'model', c.models.map((m) => ({ value: m.id, label: m.label, desc: m.detail })), c.models[0].id);
     createSelect(sel('voiceType'), 'voiceType', VOICE_OPTIONS, 'female');
     createSelect(sel('disfluency'), 'disfluency', c.disfluency.map((d) => ({ value: d, label: (FILLER_OPTIONS[d] || [d])[0], desc: (FILLER_OPTIONS[d] || ['', ''])[1] })), 'off');
-    for (const id of ['voiceType']) $(id).addEventListener('input', validate);
+    $('voiceType').addEventListener('input', validate);
     $('voiceList').textContent = 'Available: ' + c.voices.join(', ') + '. Weights are optional.';
-    renderSystem(c.system);
+  }
 
+  async function init() {
+    const isLocal = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+    const forceDemo = new URLSearchParams(location.search).get('demo') === '1';
+    if (!forceDemo) {
+      try {
+        state.config = await api('config');
+      } catch (e) {
+        if (isLocal) { toast('Cannot reach the Storytime server: ' + e.message, true); return; }
+      }
+    }
+    // No backend answered (hosted site, file:// or ?demo=1): show the preview.
+    if (!state.config) { enterDemo(); return; }
+    const c = state.config;
+    setupForm(c);
+    renderSystem(c.system);
     // Restore the last uploaded book and any running job after a page refresh.
     try {
       const { books } = await api('books');
@@ -167,10 +239,10 @@
     await loadFolders();
     poll();
   }
-
   // ---------- Upload ----------
   async function upload(file) {
     if (!file) return;
+    if (state.demo) { demoNotice(); return; }
     if (!/\.(epub|md)$/i.test(file.name)) { toast('Only .epub and .md files are supported.', true); return; }
     const btn = $('chooseFile');
     btn.disabled = true; btn.textContent = 'Reading book…';
@@ -279,6 +351,7 @@
     $('preview').hidden = false;
     $('previewTitle').textContent = c.title;
     $('previewText').textContent = 'Loading…';
+    if (state.demo) { $('previewText').textContent = c.text; $('previewText').scrollTop = 0; return; }
     try {
       const data = await api(`books/${state.book.id}/chapters/${index}`);
       if (state.previewIndex !== index) return;
@@ -311,6 +384,7 @@
 
   // ---------- Job control ----------
   async function start() {
+    if (state.demo) { demoNotice(); return; }
     $('btnStart').disabled = true;
     try {
       const job = await api('jobs', {
@@ -442,6 +516,10 @@
 
   // ---------- Library ----------
   async function loadFolders() {
+    if (state.demo) {
+      $('folders').replaceChildren(emptyState('folder', 'No audiobooks in the demo', 'On your own computer, finished folders appear here.'));
+      return;
+    }
     try {
       const { folders } = await api('folders');
       state.folders = folders;
@@ -494,7 +572,8 @@
   }
 
   // ---------- Wiring ----------
-  $('chooseFile').addEventListener('click', () => $('fileInput').click());
+  $('chooseFile').addEventListener('click', () => (state.demo ? demoNotice() : $('fileInput').click()));
+  $('demoBook').addEventListener('click', () => setBook(DEMO_BOOK));
   $('fileInput').addEventListener('change', (e) => upload(e.target.files[0]));
   $('replaceBook').addEventListener('click', () => {
     if (jobActive()) { toast('Cancel the running job before replacing the book.', true); return; }
