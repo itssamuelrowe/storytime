@@ -6,6 +6,8 @@
 
 A text-to-speech audiobook generator that converts EPUB and Markdown files into high-quality MP3 audiobooks with natural-sounding narration.
 
+**Website:** https://itssamuelrowe.github.io/storytime/ (landing page and a dashboard preview)
+
 ## Why I built this
 
 I've dealt with severe eye strain for years, caused by bad reading angles and too much screen time. So I built Storytime to turn books into audiobooks I can listen to with my eyes closed. I use it myself, and I've finished a couple of books with it so far.
@@ -33,6 +35,25 @@ python main.py samples/voice_test.md --output-dir sample_out
 
 ## Web UI
 A browser UI sits on top of the same pipeline: a landing page and a dashboard. It needs no extra Python packages.
+### Set up locally
+The dashboard only works when `server.py` is running on your computer. The hosted site at https://itssamuelrowe.github.io/storytime/ has no backend. Its dashboard is a preview.
+1. Get the code:
+   ```bash
+   git clone https://github.com/itssamuelrowe/storytime.git
+   cd storytime
+   ```
+2. Install it. Kokoro needs Python 3.10 to 3.12:
+   ```bash
+   python3.12 -m venv venv
+   source venv/bin/activate
+   pip install -r requirements.txt
+   ```
+3. Start the server and choose where audiobooks are saved:
+   ```bash
+   python server.py --output-dir ~/audiobooks
+   ```
+   Without `--output-dir` it asks for the directory. The voice model downloads on first use.
+4. Open http://127.0.0.1:8000/dashboard.
 ### Start the server
 ```bash
 python server.py                       # asks for the output directory
@@ -66,9 +87,32 @@ web/
 ├── index.html     Landing page
 ├── dashboard.html Dashboard
 ├── css/styles.css Styles (design tokens follow the ElevenLabs DESIGN.md)
-├── js/            common.js (nav, API helper), landing.js (motion), dashboard.js
+├── js/            common.js (nav, API helper, tooltips), landing.js (motion), dashboard.js
 └── img/           logo.svg, favicon.svg
+.github/workflows/pages.yml   Publishes web/ to GitHub Pages
 ```
+### Hosted preview and demo mode
+GitHub Pages serves static files only, so there is no `server.py` behind https://itssamuelrowe.github.io/storytime/. When the dashboard cannot reach the API, it switches to **demo mode** by itself:
+- A banner explains that the page is a preview and lists the four setup steps with copy buttons.
+- You can load a small built-in sample book to try the chapter list, text preview and settings.
+- Uploading a file, or pressing Generate, shows a notice that points to the setup steps. Nothing is sent anywhere.
+
+Demo mode starts only when no backend answers on a non-local address. On `localhost` or `127.0.0.1` a missing server shows an error instead. To see demo mode locally, open `http://127.0.0.1:8000/dashboard?demo=1`.
+### Deploy the landing page to GitHub Pages
+The workflow in `.github/workflows/pages.yml` copies `web/` and `samples/voice_test.mp3` into a static site and publishes it. It runs on every push to `main` that changes those files, and from the Actions tab ("Run workflow").
+
+One-time setup in your fork or repository:
+1. Open **Settings → Pages**.
+2. Set **Source** to **GitHub Actions**. With the GitHub CLI: `gh api -X POST repos/<owner>/<repo>/pages -f build_type=workflow`.
+3. Push to `main`. The site appears at `https://<owner>.github.io/<repo>/` after the workflow finishes.
+
+All links in `web/` are relative, so the site works under the `/<repo>/` path that Pages uses, and also when served by `server.py`. To preview the Pages build on your machine:
+```bash
+mkdir -p /tmp/site/storytime/samples
+cp -r web/. /tmp/site/storytime/ && cp samples/voice_test.mp3 /tmp/site/storytime/samples/
+cd /tmp/site && python3 -m http.server 8200 --bind 0.0.0.0
+```
+Then open http://0.0.0.0:8200/storytime/. Using `127.0.0.1` there would show the "server not running" error instead of demo mode.
 ## Features
 
 - Converts EPUB and Markdown files to MP3 audiobooks
